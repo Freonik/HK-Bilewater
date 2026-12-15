@@ -1,0 +1,223 @@
+// Builds one Bilewater room from its LevelData inside the freshly created scene (called from
+// CustomSceneLoader during SceneLoad.ActivationComplete, i.e. before GameManager.EnterHero places the hero).
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Bilewater.Actors;
+using Bilewater.Core;
+using Bilewater.Pack;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace Bilewater.World
+{
+    public static class RoomBuilder
+    {
+        public class Room
+        {
+            public LevelData Level;
+            public string HkScene;
+            public List<EnemyBase> Enemies = new List<EnemyBase>();
+            public Transform Root;
+            public Scene Scene;
+            public ScenePlan Plan;
+            public Rect Bounds;
+            public List<BuiltGate> Gates = new List<BuiltGate>();
+            public List<Region> Maggot = new List<Region>();
+            public List<Region> Water = new List<Region>();
+            public List<Vector2> Springs = new List<Vector2>();
+            /// <summary>Bounding boxes of spike/damage colliders (used to avoid hazard-respawn points next to them).</summary>
+            public List<Rect> HazardBoxes = new List<Rect>();
+            /// <summary>False once the scene was left; Current is then null.</summary>
+            public bool Alive { get { return Root != null; } }
+        }
+
+        /// <summary>The room the hero is in, or null outside Bilewater.</summary>
+        public static Room Current { get; private set; }
+
+        /// <summary>Raised after a room is fully built (terrain, gates, sprites, normal enemies). The boss/gauntlet code
+        /// hooks in here. Handlers are isolated: an exception in one is logged and does not stop the others.</summary>
+        public static event Action<Room> RoomBuilt;
+
+        internal static void ClearCurrent() { Current = null; }
+
+        internal static void Build(CustomSceneLoader.Info info, Scene scene)
+        {
+            LevelData lvl = info.Plan.Level;
+            float t0 = Time.realtimeSinceStartup;
+            // Room art is per level folder (no reuse between rooms). Drop the previous room's cache entries so that
+            // Resources.UnloadUnusedAssets (forced on every Bilewater transition, see Gates) can free their textures;
+            // otherwise every room visited in a session stays in memory (unknown scenes never trigger an unload).
+            try { SpriteLoader.ClearCache(); } catch (Exception e) { Log.Warn("SpriteLoader.ClearCache: " + e.Message); }
+            Room room = new Room
+            {
+                Level = lvl,
+                HkScene = info.Name,
+                Scene = scene,
+                Plan = info.Plan,
+                Bounds = new Rect(0f, 0f, info.Width, info.Height)
+            };
+            GameObject root = new GameObject("Bilewater Room " + lvl.Name);
+            room.Root = root.transform;
+            Current = room;
+
+            GameObject sprites = Child(root, "Sprites");
+            GameObject geometry = Child(root, "Geometry");
+
+            int nSprites = 0;
+            try { nSprites = BuildSprites(lvl, sprites.transform); }
+            catch (Exception e) { Log.Error("Sprites of " + lvl.Name, e); }
+
+            int nCols = 0;
+            try { nCols = BuildColliders(room, geometry.transform); }
+            catch (Exception e) { Log.Error("Colliders of " + lvl.Name, e); }
+
+            // Gates last among the geometry: they must be root objects of the scene.
+            foreach (GatePlan gp in info.Plan.Gates)
+            {
+                try { room.Gates.Add(Gates.Create(gp, geometry.transform)); }
+                catch (Exception e) { Log.Error("Gate " + gp.ObjectName + " in " + lvl.Name, e); }
+            }
+
+            try { FindSprings(room); }
+            catch (Exception e) { Log.Error("Springs of " + lvl.Name, e); }
+
+            EnemyBase.HpScale = BilewaterMod.GS.EnemyHpScale > 0f ? BilewaterMod.GS.EnemyHpScale : 1f;
+            foreach (EnemySpawn es in lvl.Enemies)
+            {
+                if (es == null || es.Wave >= 0) continue; // wave >= 0: gauntlet, spawned by the boss code
+                if (IsBossEntry(lvl, es)) continue;      // the boss is spawned by the boss code
+                EnemyBase e = EnemyRegistry.Spawn(es); // logs and returns null on failure
+                if (e != null) room.Enemies.Add(e);
+            }
+
+            Log.Info("Built " + info.Name + ": " + nSprites + " sprites, " + nCols + " colliders, " + room.Gates.Count + " gates, "
+                     + room.Enemies.Count + " enemies, " + room.Springs.Count + " springs in "
+                     + ((Time.realtimeSinceStartup - t0) * 1000f).ToString("0") + " ms.");
+
+            if (RoomBuilt != null)
+            {
+                foreach (Delegate d in RoomBuilt.GetInvocationList())
+                {
+                    try { ((Action<Room>)d)(room); }
+                    catch (Exception e) { Log.Error("RoomBuilt handler " + d.Method.DeclaringType + "." + d.Method.Name, e); }
+                }
+            }
+        }
+
+        private static bool IsBossEntry(LevelData lvl, EnemySpawn es)
+        {
+            EnemySpawn b = lvl.Boss;
+            if (b == null) return false;
+            if (!string.IsNullOrEmpty(b.Path) && b.Path == es.Path) return true;
+            return !string.IsNullOrEmpty(b.Type) && EnemyRegistry.StripSuffix(b.Type) == EnemyRegistry.StripSuffix(es.Type);
+        }
+
+        private static GameObject Child(GameObject parent, string name)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent.transform, false);
+            return go;
+        }
+
+        private static int BuildSprites(LevelData lvl, Transform parent)
+        {
+            string dir;
+            if (!BilewaterMod.Pack.LevelDirs.TryGetValue(lvl.Name, out dir)) return 0;
+            bool useLayers = BilewaterMod.GS.UseSortingLayers;
+            int n = 0, failed = 0;
+            foreach (SpriteData s in lvl.Sprites)
+            {
+                Sprite sp = SpriteLoader.Load(Path.Combine(dir, s.Png), s.Ppu, new Vector2(s.PivotX, s.PivotY)); // cached
+                if (sp == null) { failed++; continue; }
+                GameObject go = new GameObject(s.Png);
+                Transform t = go.transform;
+                t.SetParent(parent, false);
+                t.localPosition = new Vector3(s.X, s.Y, s.Z);
+                if (s.Rot != 0f) t.localRotation = Quaternion.Euler(0f, 0f, s.Rot);
+                t.localScale = new Vector3(s.Sx, s.Sy, 1f);
+                SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = sp;
+                sr.flipX = s.FlipX;
+                sr.flipY = s.FlipY;
+                if (s.Color != null && s.Color.Length >= 3)
+                    sr.color = new Color(s.Color[0], s.Color[1], s.Color[2], s.Color.Length >= 4 ? s.Color[3] : 1f);
+                if (useLayers && !string.IsNullOrEmpty(s.SortingLayer))
+                {
+                    int id = SortingLayer.NameToID(s.SortingLayer);
+                    if (id != 0 && SortingLayer.IsValid(id)) sr.sortingLayerID = id;
+                }
+                sr.sortingOrder = s.Order;
+                n++;
+            }
+            if (failed > 0) Log.Warn(lvl.Name + ": " + failed + " sprites could not be loaded.");
+            return n;
+        }
+
+        private static int BuildColliders(Room room, Transform parent)
+        {
+            LevelData lvl = room.Level;
+            int n = 0;
+            foreach (ColliderData cd in lvl.Colliders)
+            {
+                try
+                {
+                    switch (cd.Role)
+                    {
+                        case ColliderRole.Terrain:
+                            if (cd.Trigger) continue; // a trigger on the terrain layer is not solid ground
+                            Hazards.CreateTerrain(cd, parent);
+                            break;
+                        case ColliderRole.Spikes:
+                            Hazards.CreateDamage(cd, 2, parent);
+                            AddHazardBox(room, cd);
+                            break;
+                        case ColliderRole.Damage:
+                            Hazards.CreateDamage(cd, 1, parent);
+                            AddHazardBox(room, cd);
+                            break;
+                        case ColliderRole.MaggotWater:
+                            { Region r = Region.From(cd); if (r != null) room.Maggot.Add(r); }
+                            break;
+                        case ColliderRole.Water:
+                            { Region r = Region.From(cd); if (r != null) room.Water.Add(r); }
+                            break;
+                        case ColliderRole.CameraLock:
+                            Hazards.CreateCameraArea(cd, room.Bounds.width, room.Bounds.height, parent);
+                            break;
+                        default:
+                            continue;
+                    }
+                    n++;
+                }
+                catch (Exception e) { Log.Error(lvl.Name + ": collider " + cd.Path, e); }
+            }
+            return n;
+        }
+
+        private static void AddHazardBox(Room room, ColliderData cd)
+        {
+            float[] b = Geometry.Bounds(cd.Points);
+            if (b != null) room.HazardBoxes.Add(Rect.MinMaxRect(b[0], b[1], b[2], b[3]));
+        }
+
+        /// <summary>Benches become springs. The pack has no bench entry, so they are recognised by the hierarchy path
+        /// of sprites/colliders ("RestBench", but not the collapsing "Fake Bench" of Shadow_15).</summary>
+        private static void FindSprings(Room room)
+        {
+            HashSet<string> seen = new HashSet<string>();
+            foreach (SpriteData s in room.Level.Sprites)
+            {
+                string key = Benches.Key(s.Path);
+                if (key != null && seen.Add(key)) room.Springs.Add(new Vector2(s.X, s.Y));
+            }
+            foreach (ColliderData c in room.Level.Colliders)
+            {
+                string key = Benches.Key(c.Path);
+                if (key == null || !seen.Add(key)) continue;
+                float[] b = Geometry.Bounds(c.Points);
+                if (b != null) room.Springs.Add(new Vector2((b[0] + b[2]) * 0.5f, (b[1] + b[3]) * 0.5f));
+            }
+        }
+    }
+}

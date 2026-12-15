@@ -1,0 +1,11 @@
+# bw_extract - Python 3.10 .. 3.14 (Windows wheels exist for all of these; verified with pip download --platform win_amd64)
+UnityPy==1.25.4
+fmod_toolkit==0.1.3          # AudioClip (FSB5) -> WAV, bundles the FMOD native library
+pyfmodex==0.7.2
+texture2ddecoder==1.0.6      # Texture2D decoders used by UnityPy
+etcpak==0.9.15
+astc-encoder-py==0.1.12
+numpy>=1.24,<3
+Pillow>=9.5
+# Optional (installed separately by extract.bat, see requirements-optional.txt):
+#   TypeTreeGeneratorAPI==0.0.10  - builds MonoBehaviour layouts from Managed/*.dll if bundles lack typetrees

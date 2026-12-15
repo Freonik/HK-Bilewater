@@ -1,0 +1,5 @@
+.venv/
+pack/
+__pycache__/
+*.pyc
+.bw_index.json

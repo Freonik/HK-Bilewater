@@ -1,0 +1,215 @@
+{
+ "name": "Shadow_01",
+ "width": 20,
+ "height": 40,
+ "sprites": [
+  {
+   "png": "sprites/rock.png",
+   "x": 5,
+   "y": 5,
+   "z": 1,
+   "order": 2
+  },
+  {
+   "png": "sprites/missing.png",
+   "x": 1,
+   "y": 1
+  }
+ ],
+ "colliders": [
+  {
+   "shape": "poly",
+   "role": "terrain",
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     20,
+     0
+    ],
+    [
+     20,
+     2
+    ],
+    [
+     0,
+     2
+    ]
+   ]
+  },
+  {
+   "shape": "edge",
+   "role": "spikes",
+   "points": [
+    [
+     8,
+     2
+    ],
+    [
+     10,
+     2
+    ]
+   ]
+  },
+  {
+   "shape": "poly",
+   "role": "maggot",
+   "points": [
+    [
+     12,
+     2
+    ],
+    [
+     16,
+     2
+    ],
+    [
+     16,
+     4
+    ],
+    [
+     12,
+     4
+    ]
+   ]
+  },
+  {
+   "shape": "poly",
+   "role": "terrain",
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "shape": "circle",
+   "role": "terrain",
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  {
+   "shape": "poly",
+   "role": "lava",
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  {
+   "shape": "poly",
+   "role": "camera",
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     20,
+     0
+    ],
+    [
+     20,
+     40
+    ],
+    [
+     0,
+     40
+    ]
+   ]
+  }
+ ],
+ "gates": [
+  {
+   "name": "left1",
+   "x": 0.5,
+   "y": 4,
+   "w": 1,
+   "h": 4,
+   "targetScene": "Aqueduct_04",
+   "entryPoint": "right1",
+   "respawnX": 3,
+   "respawnY": 3
+  },
+  {
+   "name": "right1",
+   "x": 19.5,
+   "y": 4,
+   "w": 1,
+   "h": 4,
+   "targetScene": "Shadow_02",
+   "entryPoint": "left1"
+  },
+  {
+   "name": "top1",
+   "x": 10,
+   "y": 39.5,
+   "w": 4,
+   "h": 1,
+   "targetScene": "Shadow_99",
+   "entryPoint": "bot1"
+  },
+  {
+   "name": "weird",
+   "x": 19.6,
+   "y": 20,
+   "targetScene": "Shadow_02",
+   "entryPoint": "door1"
+  },
+  {
+   "name": "right1",
+   "x": 19.5,
+   "y": 30,
+   "targetScene": "Shadow_02",
+   "entryPoint": "left1"
+  },
+  {
+   "name": "self",
+   "x": 10,
+   "y": 20,
+   "targetScene": "Shadow_01",
+   "entryPoint": "left1"
+  }
+ ],
+ "enemies": [
+  {
+   "type": "Swamp Muckman",
+   "x": 6,
+   "y": 3
+  },
+  {
+   "type": "",
+   "x": 1,
+   "y": 1
+  }
+ ]
+}

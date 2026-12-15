@@ -1,0 +1,73 @@
+{
+ "name": "Shadow_02_wrongname",
+ "width": 60,
+ "height": 30,
+ "music": "area",
+ "sprites": [
+  {
+   "png": "sprites/bench.png",
+   "path": "Bench Area/RestBench/Bench Sprite",
+   "x": 30,
+   "y": 3
+  }
+ ],
+ "colliders": [
+  {
+   "shape": "poly",
+   "role": "water",
+   "points": [
+    [
+     40,
+     0
+    ],
+    [
+     50,
+     0
+    ],
+    [
+     50,
+     2
+    ],
+    [
+     40,
+     2
+    ]
+   ]
+  }
+ ],
+ "gates": [
+  {
+   "name": "left1",
+   "x": 0.5,
+   "y": 4,
+   "targetScene": "Shadow_01",
+   "entryPoint": "right1",
+   "w": 4
+  },
+  {
+   "name": "door1",
+   "x": 30,
+   "y": 4,
+   "targetScene": "Shadow_01",
+   "entryPoint": "nonexistent"
+  }
+ ],
+ "enemies": [
+  {
+   "type": "Swamp Muckman",
+   "x": 10,
+   "y": 3,
+   "wave": 0
+  },
+  {
+   "type": "Swamp Mosquito",
+   "x": 12,
+   "y": 8
+  }
+ ],
+ "boss": {
+  "type": "Swamp Shaman",
+  "x": 30,
+  "y": 10
+ }
+}

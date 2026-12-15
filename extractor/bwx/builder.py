@@ -1,0 +1,748 @@
+"""SceneGraph -> LevelData (dict with the exact JSON field names of mod/src/Pack/PackModel.cs).
+
+Everything here is independent of UnityPy: references (PPtrs) are resolved through a Resolver, so the logic is
+unit-tested with hand-made graphs.
+"""
+import math
+import re
+
+from . import geom
+from .log import LOG, REPORT
+
+MIN_WIDTH = 29.2
+MIN_HEIGHT = 16.6
+
+COLLIDER_TYPES = ("BoxCollider2D", "PolygonCollider2D", "EdgeCollider2D", "CircleCollider2D",
+                  "CapsuleCollider2D", "CompositeCollider2D", "TilemapCollider2D")
+TK2D_SPRITE_SCRIPTS = ("tk2dSprite", "tk2dSlicedSprite", "tk2dTiledSprite", "tk2dClippedSprite")
+TK2D_ANIMATOR_SCRIPTS = ("tk2dSpriteAnimator",)
+SCENE_MANAGER_SCRIPTS = ("CustomSceneManager", "SceneManager")
+DYNAMIC_SCRIPTS = ("PlayMakerFSM", "Breakable", "BreakableWall", "BreakablePoleSimple", "BreakableObject")
+MASK_SCRIPTS = ("Unmasker", "Remasker")
+HIDDEN_SCRIPTS = ("DeactivateIfPlayerdataFalse",)
+
+WAVE_RE = re.compile(r"^\s*wave\s*[_\- ]?(\d+)", re.I)
+BATTLE_RE = re.compile(r"battle", re.I)
+SPIKE_RE = re.compile(r"spike|thorn|\bstake\b|spikes|bramble|caltrop", re.I)
+PROJECTILE_RE = re.compile(r"projectile|bullet|\bdart\b|\bshot\b|spit|fireball|missile|stake projectile", re.I)
+WATER_RE = re.compile(r"water|pool|lake|swamp|\bbile\b|acid|liquid|surface", re.I)
+MAGGOT_RE = re.compile(r"maggot|infest|\bbile\b|muck", re.I)
+CLEAN_RE = re.compile(r"clean|pure|\bspa\b|bath|hot ?spring", re.I)
+EDITOR_RE = re.compile(r"^(debug|editor ?only)\b|\[debug\]|\[editor\]", re.I)
+CLONE_RE = re.compile(r"\s*\(Clone\)\s*$")
+NUM_SUFFIX_RE = re.compile(r"\s+\((\d+)\)\s*$")
+EDITOR_ONLY_TAG = 3
+
+
+def strip_suffix(name):
+    """Unity clone/duplicate suffixes: 'Swamp Muckman (2)' / '... (Clone)' -> 'Swamp Muckman'. Same rule as
+    EnemyRegistry.StripSuffix in the mod, applied until stable."""
+    t = (name or "").strip()
+    while True:
+        u = CLONE_RE.sub("", t).strip()
+        u = NUM_SUFFIX_RE.sub("", u).strip()
+        if u == t:
+            return t
+        t = u
+
+
+def parse_wave_number(name):
+    m = WAVE_RE.match(name or "")
+    return int(m.group(1)) if m else None
+
+
+class Options:
+    def __init__(self, **kw):
+        self.terrain_layers = {8}
+        self.water_layers = {4}
+        self.spike_hazard_types = {2, 3, 4, 5}    # HK semantics: 2 spikes, 3 acid, 4 lava, 5 pit -> hazard respawn
+        self.damage_hazard_types = {1}
+        self.water_default = None                 # None: 'maggot' in Shadow_* scenes, else 'water'
+        self.include_dynamic_terrain = False
+        self.positive_scale_faces = "left"        # HK convention: an enemy with x-scale +1 faces left
+        self.min_width = MIN_WIDTH
+        self.min_height = MIN_HEIGHT
+        self.boss_names = ("Swamp Shaman",)
+        self.circle_segments = 16
+        self.sprites = True
+        self.tk2d_sprites = True
+        self.max_sprites = 20000
+        for k, v in kw.items():
+            if not hasattr(self, k):
+                raise TypeError(f"unknown option {k}")
+            setattr(self, k, v)
+
+
+class Resolver:
+    """Interface the builder uses for anything behind a PPtr. Every method may return None."""
+
+    def node_of(self, pptr, comp):
+        return None
+
+    def sprite(self, pptr, comp):
+        return None
+
+    def tk2d(self, coll_pptr, sprite_id, comp):
+        return None
+
+    def material_name(self, pptr, comp):
+        return ""
+
+    def sorting_layer(self, layer_id):
+        return None
+
+    def deref_data(self, pptr, comp):
+        return None
+
+
+def _num(v, default=0.0):
+    try:
+        f = float(v)
+        return f if math.isfinite(f) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _int(v, default=0):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        try:
+            return int(float(v))
+        except (TypeError, ValueError):
+            return default
+
+
+def _bool(v):
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes")
+    try:
+        return bool(int(v))
+    except (TypeError, ValueError):
+        return bool(v)
+
+
+def _pptr_ok(p):
+    if p is None:
+        return False
+    if isinstance(p, dict):
+        return _int(p.get("m_PathID")) != 0
+    return bool(getattr(p, "m_PathID", 0))
+
+
+def _color(d):
+    if not isinstance(d, dict):
+        return None
+    c = [_num(d.get(k, 1.0), 1.0) for k in "rgba"]
+    if all(abs(x - 1.0) < 1e-4 for x in c):
+        return None
+    return [round(max(0.0, min(1.0, x)), 4) for x in c]
+
+
+def _alpha(d):
+    if not isinstance(d, dict):
+        return 1.0
+    return _num(d.get("a", 1.0), 1.0)
+
+
+def r4(v):
+    return round(float(v), 4)
+
+
+class LevelBuilder:
+    def __init__(self, graph, resolver=None, options=None, sprite_writer=None, report=None):
+        self.g = graph
+        self.res = resolver or Resolver()
+        self.o = options or Options()
+        self.writer = sprite_writer
+        self.rep = report or REPORT
+        self.scene = graph.name
+        self.actor_nodes = {}          # type -> node id (first instance), for actor export
+        self.scene_manager = None      # Comp of CustomSceneManager
+        self.stats = {}
+
+    # ---------------------------------------------------------------- precomputation
+    def _prepare(self):
+        g = self.g
+        self.hidden = set()
+        self.masked = set()
+        for n in g.nodes.values():
+            for c in n.comps:
+                if c.type != "MonoBehaviour":
+                    continue
+                if c.script in HIDDEN_SCRIPTS:
+                    if c.get("boolName", "x"):
+                        self.hidden.add(n.id)
+                elif c.script == "TestGameObjectActivator":
+                    self._test_activator(n, c)
+                elif c.script in MASK_SCRIPTS:
+                    self.masked.add(n.id)
+            nm = n.name.lower()
+            if nm in ("masks", "mask") or nm.startswith(("msk_", "mask ", "remasker")):
+                self.masked.add(n.id)
+        # enemies: HealthManager objects (outermost only) + boss by name
+        self.enemy_roots = set()
+        for n in g.nodes.values():
+            if n.has_script("HealthManager") or strip_suffix(n.name) in self.o.boss_names:
+                self.enemy_roots.add(n.id)
+        outer = set()
+        for nid in self.enemy_roots:
+            if not any(a in self.enemy_roots for a in g.ancestors(nid)):
+                outer.add(nid)
+        self.enemy_roots = outer
+        self.enemy_parts = set()
+        for nid in outer:
+            self.enemy_parts.add(nid)
+            self.enemy_parts.update(g.descendants(nid))
+        # battle waves
+        self.wave_index = {}       # wave node id -> 0-based index
+        battles = {}
+        for n in g.nodes.values():
+            num = parse_wave_number(n.name)
+            if num is None:
+                continue
+            battle = next((a for a in g.ancestors(n.id)
+                           if BATTLE_RE.search(g.nodes[a].name) or g.nodes[a].has_script("BattleScene")), None)
+            if battle is None:
+                continue
+            battles.setdefault(battle, []).append((n.id, num))
+        for battle, waves in battles.items():
+            base = min(num for _, num in waves)
+            for wid, num in waves:
+                self.wave_index[wid] = num - base
+        if battles:
+            LOG.debug("  battle scenes: %s", {g.path(b): sorted(v for _, v in w) for b, w in battles.items()})
+
+    def _test_activator(self, n, c):
+        """TestGameObjectActivator: hide the object its PlayerDataTest leaves off on a fresh save."""
+        groups = (c.get("playerDataTest") or {}).get("TestGroups") if isinstance(c.get("playerDataTest"), dict) else None
+        ok = _fresh_test(groups)
+        off = c.get("deactivateGameObject") if ok else c.get("activateGameObject")
+        if _pptr_ok(off):
+            nid = self.res.node_of(off, c)
+            if nid is not None:
+                self.hidden.add(nid)
+
+    def under(self, nid, ids):
+        return any(a in ids for a in self.g.chain(nid))
+
+    def visible(self, nid):
+        """Active in hierarchy, not hidden by a PlayerData switch, not editor-only."""
+        g = self.g
+        if not g.active(nid):
+            return False
+        if self.hidden and self.under(nid, self.hidden):
+            return False
+        return not self.editor_only(nid)
+
+    def editor_only(self, nid):
+        for a in self.g.chain(nid):
+            n = self.g.nodes[a]
+            if n.tag == EDITOR_ONLY_TAG or EDITOR_RE.search(n.name):
+                return True
+        return False
+
+    def wave_of(self, nid):
+        for a in self.g.chain(nid):
+            if a in self.wave_index:
+                return self.wave_index[a]
+        return -1
+
+    def dynamic(self, nid):
+        """Walls whose owner (the object or its parent) runs an FSM or is breakable: they open/move at run time."""
+        n = self.g.nodes[nid]
+        if n.has_script(*DYNAMIC_SCRIPTS):
+            return True
+        p = n.parent
+        return p is not None and self.g.nodes[p].has_script(*DYNAMIC_SCRIPTS)
+
+    # ---------------------------------------------------------------- colliders
+    def collider_shapes(self, nid, c):
+        """World shapes of one 2D collider: list of (points, closed)."""
+        d = c.data
+        if not isinstance(d, dict):
+            return []
+        m = self.g.world(nid)
+        off = geom.vec(d.get("m_Offset"), "xy")
+        t = c.type
+        seg = self.o.circle_segments
+        if t == "BoxCollider2D":
+            size = geom.vec(d.get("m_Size"), "xy")
+            if size[0] == 0 and size[1] == 0:
+                return []
+            return [(geom.bake_box(m, off, size, _num(d.get("m_EdgeRadius"))), True)]
+        if t == "PolygonCollider2D":
+            pts = d.get("m_Points") or {}
+            paths = pts.get("m_Paths") if isinstance(pts, dict) else None
+            paths = [[geom.vec(p, "xy") for p in path] for path in (paths or [])]
+            return [(p, True) for p in geom.bake_polygon_paths(m, off, paths)]
+        if t == "EdgeCollider2D":
+            # kept as an edge even when it closes on itself (Silksong's terrain "Chunk" loops): an edge collider
+            # only collides on its outline, and filling a loop could fill a cave it borders
+            pts = [geom.vec(p, "xy") for p in (d.get("m_Points") or [])]
+            w = geom.bake_edge(m, off, pts)
+            return [(w, False)] if w else []
+        if t == "CircleCollider2D":
+            p = geom.bake_circle(m, off, _num(d.get("m_Radius")), seg)
+            return [(p, True)] if p else []
+        if t == "CapsuleCollider2D":
+            size = geom.vec(d.get("m_Size"), "xy")
+            return [(geom.bake_box(m, off, size), True)] if size[0] or size[1] else []
+        if t == "CompositeCollider2D":
+            cp = d.get("m_CompositePaths") or {}
+            paths = cp.get("m_Paths") if isinstance(cp, dict) else None
+            paths = [[geom.vec(p, "xy") for p in path] for path in (paths or [])]
+            closed = _int(d.get("m_GeometryType"), 0) == 1      # 0 outlines, 1 polygons
+            out = []
+            for path in paths:
+                w = geom.apply_all(m, [(x + off[0], y + off[1]) for x, y in path])
+                if len(w) >= 2:
+                    out.append((w if closed else geom.close_loop(w), closed))
+            return out
+        return []
+
+    @staticmethod
+    def used_by_composite(d):
+        if not isinstance(d, dict):
+            return False
+        if _bool(d.get("m_UsedByComposite", 0)):
+            return True
+        return _int(d.get("m_CompositeOperation"), 0) != 0
+
+    def classify_trigger(self, nid):
+        """Role of a trigger collider on node nid: (role, damage, reason)."""
+        g = self.g
+        n = g.nodes[nid]
+        path = g.path(nid)
+        if n.has_script("CameraLockArea"):
+            return "camera", 1, "CameraLockArea"
+        dh = n.find("MonoBehaviour", "DamageHero")
+        if dh is not None:
+            if any(g.nodes[a].find("Rigidbody2D") is not None for a in g.chain(nid)) or PROJECTILE_RE.search(n.name):
+                return "other", 1, "moving/projectile DamageHero"
+            dmg = max(1, _int(dh.get("damageDealt", 1), 1))
+            ht = dh.get("hazardType")
+            hti = _int(ht, -1) if ht is not None else -1
+            self.rep.count(f"hazardType_{hti}")          # histogram in the summary: lets users tune --spike-hazard-types
+            if SPIKE_RE.search(path):
+                return "spikes", dmg, f"DamageHero named spike (hazardType {hti})"
+            if hti in self.o.spike_hazard_types:
+                return "spikes", dmg, f"DamageHero hazardType {hti}"
+            if hti in self.o.damage_hazard_types or hti < 0:
+                return "damage", dmg, f"DamageHero hazardType {hti}"
+            self.rep.warn(f"DamageHero with unknown hazardType {hti} -> damage", once_key=f"ht{hti}")
+            return "damage", dmg, f"DamageHero hazardType {hti} (unknown)"
+        is_water = (n.has_script("SurfaceWaterRegion") or n.layer in self.o.water_layers
+                    or bool(WATER_RE.search(n.name)))
+        if MAGGOT_RE.search(n.name) and not is_water:
+            return "maggot", 1, "name hint (maggot)"
+        if is_water:
+            role, why = self.water_kind(nid)
+            return role, 1, why
+        if SPIKE_RE.search(n.name) and not n.has_script("TransitionPoint"):
+            return "spikes", 1, "name hint (spike, no DamageHero)"
+        return "other", 1, "unclassified trigger"
+
+    def water_kind(self, nid):
+        """'maggot' or 'water' for a water region, with the reason. Heuristic (documented in README):
+        1. a field of the water component whose name contains maggot/infest decides (bool);
+        2. a MonoBehaviour named *Maggot*/*Infest* on the object, its ancestors (3 up) or its children -> maggot;
+        3. maggot/infest/bile/muck in the names of the object, ancestors (3 up) or children -> maggot;
+        4. clean/pure/spa/bath/hot spring in those names -> water;
+        5. default: maggot in Bilewater (Shadow_*) scenes, water elsewhere (--water-default overrides)."""
+        g = self.g
+        n = g.nodes[nid]
+        for c in n.comps:
+            if c.type != "MonoBehaviour" or not isinstance(c.data, dict):
+                continue
+            for k, v in c.data.items():
+                if re.search(r"maggot|infest", k, re.I) and isinstance(v, (bool, int, float)) and not isinstance(v, dict):
+                    return ("maggot" if _bool(v) else "water"), f"field {c.script or '?'}.{k}={v}"
+        near = g.chain(nid)[:4] + list(n.children)
+        for a in near:
+            for c in g.nodes[a].comps:
+                if c.type == "MonoBehaviour" and re.search(r"maggot|infest", c.script or "", re.I):
+                    return "maggot", f"script {c.script} on {g.nodes[a].name!r}"
+        names = " / ".join(g.nodes[a].name for a in near)
+        if MAGGOT_RE.search(names):
+            return "maggot", f"name hint in {names!r}"
+        if CLEAN_RE.search(names):
+            return "water", f"clean-water name hint in {names!r}"
+        default = self.o.water_default or ("maggot" if self.scene.lower().startswith("shadow") else "water")
+        self.rep.count(f"water_by_default_{default}")    # visible in the summary: no hint decided these
+        return default, f"default for scene ({default})"
+
+    def build_colliders(self):
+        out = []
+        terrain_shapes = []
+        st = {"terrain": 0, "other": 0, "skipped_inactive": 0, "skipped_enemy": 0, "dynamic": 0, "nested_poly": 0,
+              "non_trigger_other_layer": 0, "unreadable": 0}
+        g = self.g
+        for nid, n in g.nodes.items():
+            cols = [c for c in n.comps if c.type in COLLIDER_TYPES]
+            if not cols:
+                continue
+            if nid in self.enemy_parts:
+                st["skipped_enemy"] += len(cols)
+                continue
+            if n.has_script("TransitionPoint"):
+                continue           # gate triggers are exported as gates
+            vis = self.visible(nid)
+            for c in cols:
+                d = c.data
+                if d is None:
+                    st["unreadable"] += 1
+                    self.rep.warn(f"unreadable {c.type} on {g.path(nid)}: {c.error}", once_key="unreadable-col")
+                    continue
+                if not c.enabled:
+                    continue
+                if c.type != "CompositeCollider2D" and self.used_by_composite(d):
+                    continue
+                if c.type == "TilemapCollider2D":
+                    self.rep.warn(f"TilemapCollider2D without composite on {g.path(nid)} (no stored shape)",
+                                  once_key="tilemapcol")
+                    continue
+                trigger = _bool(d.get("m_IsTrigger", 0))
+                if not vis:
+                    st["skipped_inactive"] += 1
+                    continue
+                shapes = self.collider_shapes(nid, c)
+                if not shapes:
+                    continue
+                path = g.path(nid)
+                if not trigger and n.layer in self.o.terrain_layers:
+                    role = "terrain"
+                    if self.dynamic(nid) and not self.o.include_dynamic_terrain:
+                        role = "other"
+                        st["dynamic"] += 1
+                    closed_polys = [p for p, closed in shapes if closed]
+                    as_edges = c.type == "PolygonCollider2D" and len(closed_polys) > 1 and geom.has_nested_paths(closed_polys)
+                    if as_edges:
+                        st["nested_poly"] += 1
+                    for pts, closed in shapes:
+                        if as_edges or not closed:
+                            loop = geom.close_loop(pts) if closed else pts
+                            out.append(self._col("edge", loop, False, role, 1, path))
+                        else:
+                            out.append(self._col("poly", pts, False, role, 1, path))
+                        if role == "terrain":
+                            terrain_shapes.append((pts, closed))
+                    st[role] = st.get(role, 0) + len(shapes)
+                elif trigger:
+                    role, dmg, why = self.classify_trigger(nid)
+                    LOG.debug("    trigger %s -> %s (%s)", path, role, why)
+                    for pts, closed in shapes:
+                        out.append(self._col("poly" if closed else "edge", pts, True, role, dmg, path))
+                    st[role] = st.get(role, 0) + len(shapes)
+                else:
+                    st["non_trigger_other_layer"] += 1
+        self.terrain_shapes = terrain_shapes
+        self.stats["colliders"] = st
+        return out
+
+    @staticmethod
+    def _col(shape, pts, trigger, role, damage, path):
+        return {"shape": shape, "points": [[r4(x), r4(y)] for x, y in pts], "trigger": bool(trigger), "role": role,
+                "damage": int(damage), "path": path}
+
+    # ---------------------------------------------------------------- gates
+    def build_gates(self):
+        g = self.g
+        gates, names = [], {}
+        cands = [nid for nid, n in g.nodes.items() if n.has_script("TransitionPoint")]
+        cands.sort(key=lambda nid: (not self.visible(nid), g.path(nid)))
+        for nid in cands:
+            n = g.nodes[nid]
+            tp = n.find("MonoBehaviour", "TransitionPoint")
+            if tp.data is None:
+                self.rep.warn(f"TransitionPoint {g.path(nid)} unreadable: {tp.error}", once_key="tp-unreadable")
+            name = n.name
+            if name in names:
+                self.rep.warn(f"duplicate gate name {name!r} ({g.path(nid)}) skipped", once_key="dupgate" + name)
+                continue
+            if not self.visible(nid):
+                self.rep.warn(f"gate {name!r} is inactive by default; exported anyway", once_key="inactgate" + name)
+            shapes = []
+            trig = [c for c in n.comps if c.type in COLLIDER_TYPES and isinstance(c.data, dict) and _bool(c.data.get("m_IsTrigger", 0))]
+            for c in (trig or [c for c in n.comps if c.type in COLLIDER_TYPES]):
+                shapes += self.collider_shapes(nid, c)
+            px, py, _pz = geom.position(g.world(nid))
+            bb = geom.bbox(p for pts, _ in shapes for p in pts)
+            if bb:
+                x, y, w, h = (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, max(0.1, bb[2] - bb[0]), max(0.1, bb[3] - bb[1])
+            else:
+                x, y, w, h = px, py, 1.0, 4.0
+            target = (tp.get("targetScene") or "") if tp.data else ""
+            entry = (tp.get("entryPoint") or "") if tp.data else ""
+            rx, ry, facing, how = self._respawn(nid, tp, name, x, y, w, h)
+            gates.append({"name": name, "x": r4(x), "y": r4(y), "w": r4(w), "h": r4(h),
+                          "targetScene": str(target), "entryPoint": str(entry),
+                          "respawnX": r4(rx), "respawnY": r4(ry), "respawnFacingRight": bool(facing)})
+            names[name] = nid
+            LOG.debug("    gate %s -> %s/%s respawn (%.2f, %.2f) via %s", name, target, entry, rx, ry, how)
+        return gates
+
+    def _respawn(self, nid, tp, name, x, y, w, h):
+        g = self.g
+        marker = tp.get("respawnMarker") if tp.data else None
+        mid = self.res.node_of(marker, tp) if _pptr_ok(marker) else None
+        how = "respawnMarker"
+        if mid is None or mid not in g.nodes:
+            mid = next((d for d in g.descendants(nid) if g.nodes[d].has_script("HazardRespawnMarker")), None)
+            how = "child HazardRespawnMarker"
+        low = name.lower()
+        default_facing = not low.startswith("right")
+        if tp.data:
+            if _bool(tp.get("alwaysEnterLeft", 0)):
+                default_facing = True       # enters from the left side -> walks right
+            elif _bool(tp.get("alwaysEnterRight", 0)):
+                default_facing = False
+        if mid is not None and mid in g.nodes:
+            mx, my, _ = geom.position(g.world(mid))
+            hrm = g.nodes[mid].find("MonoBehaviour", "HazardRespawnMarker")
+            facing = _bool(hrm.get("respawnFacingRight")) if hrm is not None and hrm.data and "respawnFacingRight" in hrm.data else default_facing
+            return mx, my, facing, how
+        # fallback: just inside the gate, dropped onto terrain below
+        if low.startswith("left"):
+            fx, fy = x + w / 2 + 1.5, y
+        elif low.startswith("right"):
+            fx, fy = x - w / 2 - 1.5, y
+        elif low.startswith("top"):
+            fx, fy = x, y - h / 2 - 2.0
+        elif low.startswith(("bot", "bottom")):
+            fx, fy = x, y + h / 2 + 2.0
+        else:
+            fx, fy = x, y
+        gy = geom.ground_below(fx, fy + 1.0, getattr(self, "terrain_shapes", []))
+        if gy is not None:
+            fy = gy + 1.0
+        self.rep.warn(f"gate {name!r}: no respawn marker, using computed point", once_key="norespawn" + name)
+        return fx, fy, default_facing, "computed"
+
+    # ---------------------------------------------------------------- enemies
+    def build_enemies(self):
+        g = self.g
+        enemies, boss = [], None
+        neg_left = self.o.positive_scale_faces == "left"
+        skipped = 0
+        for nid in sorted(self.enemy_roots, key=lambda i: g.path(i)):
+            n = g.nodes[nid]
+            if self.editor_only(nid):
+                continue
+            wave = self.wave_of(nid)
+            if wave < 0 and not self.visible(nid):
+                skipped += 1
+                continue
+            typ = strip_suffix(n.name)
+            m = g.world(nid)
+            x, y, _ = geom.position(m)
+            facing = (m[0][0] < 0) if neg_left else (m[0][0] > 0)
+            e = {"type": typ, "path": g.path(nid), "x": r4(x), "y": r4(y), "facingRight": bool(facing), "wave": int(wave)}
+            if typ in self.o.boss_names:
+                if boss is None:
+                    boss = e
+                else:
+                    self.rep.warn(f"second boss object {g.path(nid)} ignored", once_key="boss2")
+            else:
+                enemies.append(e)
+            self.actor_nodes.setdefault(typ, nid)
+        self.stats["enemies_skipped_inactive"] = skipped
+        return enemies, boss
+
+    # ---------------------------------------------------------------- sprites
+    def build_sprites(self):
+        g = self.g
+        out = []
+        st = {"sprite_renderer": 0, "tk2d": 0, "failed": 0, "skipped": 0}
+        if not self.o.sprites or self.writer is None:
+            self.stats["sprites"] = st
+            return out
+        for nid, n in g.nodes.items():
+            if len(out) >= self.o.max_sprites:
+                self.rep.warn(f"sprite limit {self.o.max_sprites} reached", once_key="spritelimit")
+                break
+            rend = [c for c in n.comps if c.type == "SpriteRenderer" or
+                    (self.o.tk2d_sprites and c.type == "MonoBehaviour" and c.script in TK2D_SPRITE_SCRIPTS)]
+            if not rend:
+                continue
+            if nid in self.enemy_parts or not self.visible(nid) or (self.masked and self.under(nid, self.masked)):
+                st["skipped"] += len(rend)
+                continue
+            animated = n.has_script(*TK2D_ANIMATOR_SCRIPTS)
+            for c in rend:
+                try:
+                    s = self._sprite_renderer(nid, n, c) if c.type == "SpriteRenderer" else (
+                        None if animated else self._tk2d_sprite(nid, n, c))
+                except Exception as e:     # never let one sprite kill the scene
+                    s = None
+                    self.rep.warn(f"sprite {g.path(nid)} failed: {type(e).__name__}: {e}", once_key="spritefail")
+                if s is None:
+                    st["failed" if c.data is not None and not animated else "skipped"] += 1
+                    continue
+                out.append(s)
+                st["sprite_renderer" if c.type == "SpriteRenderer" else "tk2d"] += 1
+        self.stats["sprites"] = st
+        return out
+
+    def _place(self, nid, m, si, png, path, color, order, layer_name, flip, extra_sx=1.0, extra_sy=1.0):
+        rot, sx, sy = geom.decompose2d(m)
+        sx *= extra_sx
+        sy *= extra_sy
+        if si.ppu_y and abs(si.ppu_y - si.ppu) > 1e-6:
+            sy *= si.ppu / si.ppu_y
+        x, y, z = geom.position(m)
+        return {"png": png, "path": path, "x": r4(x), "y": r4(y), "z": r4(z), "rot": r4(rot), "sx": r4(sx),
+                "sy": r4(sy), "ppu": r4(si.ppu), "pivotX": r4(si.pivot[0]), "pivotY": r4(si.pivot[1]),
+                "sortingLayer": layer_name, "order": int(order), "color": color, "flipX": bool(flip[0]),
+                "flipY": bool(flip[1])}
+
+    def _sprite_renderer(self, nid, n, c):
+        d = c.data
+        if not isinstance(d, dict) or not c.enabled:
+            return None
+        sp = d.get("m_Sprite")
+        if not _pptr_ok(sp) or _alpha(d.get("m_Color")) <= 0.01:
+            return None
+        mats = d.get("m_Materials") or []
+        if mats and _pptr_ok(mats[0]):
+            mn = (self.res.material_name(mats[0], c) or "").lower()
+            if "cutout" in mn and "dark" in mn:
+                return None
+        si = self.res.sprite(sp, c)
+        if si is None:
+            return None
+        png = self.writer.write(si.image, si.name)
+        m = self.g.world(nid)
+        ex, ey = 1.0, 1.0
+        if _int(d.get("m_DrawMode"), 0) in (1, 2):           # sliced / tiled: stretch to m_Size (approximation)
+            size = geom.vec(d.get("m_Size"), "xy")
+            if size[0] > 0 and size[1] > 0 and si.native[0] > 0 and si.native[1] > 0:
+                ex, ey = size[0] / si.native[0], size[1] / si.native[1]
+                self.rep.warn("sliced/tiled SpriteRenderer drawn stretched", once_key="sliced")
+        layer = self.res.sorting_layer(_int(d.get("m_SortingLayerID"), 0))
+        return self._place(nid, m, si, png, self.g.path(nid), _color(d.get("m_Color")), _int(d.get("m_SortingOrder")),
+                           layer, (_bool(d.get("m_FlipX", 0)), _bool(d.get("m_FlipY", 0))), ex, ey)
+
+    def _tk2d_sprite(self, nid, n, c):
+        d = c.data
+        if not isinstance(d, dict) or not c.enabled:
+            return None
+        coll = d.get("collection")
+        if not _pptr_ok(coll) or _alpha(d.get("_color")) <= 0.01:
+            return None
+        mr = n.find("MeshRenderer")
+        if mr is not None and isinstance(mr.data, dict) and not mr.enabled:
+            return None
+        si = self.res.tk2d(coll, _int(d.get("_spriteId")), c)
+        if si is None:
+            return None
+        png = self.writer.write(si.image, si.name)
+        scale = geom.vec(d.get("_scale"), "xyz", 1.0)
+        m = geom.matmul(self.g.world(nid), geom.trs((0, 0, 0), (0, 0, 0, 1), scale))
+        md = mr.data if mr is not None and isinstance(mr.data, dict) else {}
+        layer = self.res.sorting_layer(_int(md.get("m_SortingLayerID"), 0)) if md else None
+        return self._place(nid, m, si, png, self.g.path(nid), _color(d.get("_color")), _int(md.get("m_SortingOrder")),
+                           layer, (False, False))
+
+    # ---------------------------------------------------------------- bounds
+    def tilemap_bounds(self):
+        g = self.g
+        cands = []
+        for nid, n in g.nodes.items():
+            c = n.find("MonoBehaviour", "tk2dTileMap")
+            if c is not None:
+                cands.append((n.name != "TileMap", g.path(nid), nid, c))
+        if not cands:
+            return None
+        cands.sort(key=lambda t: (t[0], t[1]))
+        _, _, nid, c = cands[0]
+        w, h = _int(c.get("width")), _int(c.get("height"))
+        if w <= 0 or h <= 0:
+            self.rep.warn(f"tk2dTileMap {g.path(nid)} has no readable width/height ({c.error})", once_key="tm")
+            return None
+        tsx, tsy = 1.0, 1.0
+        data = c.get("data")
+        dd = self.res.deref_data(data, c) if _pptr_ok(data) else None
+        if isinstance(dd, dict) and isinstance(dd.get("tileSize"), dict):
+            tsx, tsy, _ = geom.vec(dd["tileSize"], "xyz", 1.0)
+            tsx, tsy = abs(tsx) or 1.0, abs(tsy) or 1.0
+        x0, y0, _ = geom.position(g.world(nid))
+        return (x0, y0, x0 + w * tsx, y0 + h * tsy)
+
+    def compute_bounds(self, colliders, gates, enemies, sprites):
+        tb = self.tilemap_bounds()
+        if tb:
+            return tb, "tilemap"
+        bb = geom.bbox(p for c in colliders if c["role"] == "terrain" for p in c["points"])
+        for gt in gates:
+            bb = geom.union_bbox(bb, (gt["x"] - gt["w"] / 2, gt["y"] - gt["h"] / 2, gt["x"] + gt["w"] / 2, gt["y"] + gt["h"] / 2))
+        if bb:
+            return bb, "terrain"
+        bb = geom.bbox([(e["x"], e["y"]) for e in enemies] + [(s["x"], s["y"]) for s in sprites])
+        if bb:
+            return bb, "objects"
+        return (0.0, 0.0, self.o.min_width, self.o.min_height), "default"
+
+    # ---------------------------------------------------------------- main
+    def build(self):
+        self._prepare()
+        colliders = self.build_colliders()
+        gates = self.build_gates()
+        enemies, boss = self.build_enemies()
+        sprites = self.build_sprites()
+        for nid, n in self.g.nodes.items():
+            sm = next((c for c in n.comps if c.type == "MonoBehaviour" and c.script in SCENE_MANAGER_SCRIPTS), None)
+            if sm is not None and (self.scene_manager is None or self.visible(nid)):
+                self.scene_manager = sm
+        (x0, y0, x1, y1), src = self.compute_bounds(colliders, gates, enemies, sprites)
+        w, h = x1 - x0, y1 - y0
+        ox, oy = x0, y0
+        if w < self.o.min_width:
+            ox -= (self.o.min_width - w) / 2
+            w = self.o.min_width
+        if h < self.o.min_height:
+            oy -= (self.o.min_height - h) / 2
+            h = self.o.min_height
+        shift_level(colliders, gates, enemies, boss, sprites, ox, oy)
+        level = {"name": self.scene, "width": r4(w), "height": r4(h), "music": None, "sprites": sprites,
+                 "colliders": colliders, "gates": gates, "enemies": enemies, "boss": boss}
+        self.stats["bounds"] = src
+        self.stats["shift"] = (r4(-ox), r4(-oy))
+        return level
+
+
+def shift_level(colliders, gates, enemies, boss, sprites, ox, oy):
+    """Translate everything by (-ox, -oy) so the room starts at (0, 0)."""
+    for c in colliders:
+        c["points"] = [[r4(p[0] - ox), r4(p[1] - oy)] for p in c["points"]]
+    for gt in gates:
+        for kx, ky in (("x", "y"), ("respawnX", "respawnY")):
+            gt[kx] = r4(gt[kx] - ox)
+            gt[ky] = r4(gt[ky] - oy)
+    for e in list(enemies) + ([boss] if boss else []):
+        e["x"] = r4(e["x"] - ox)
+        e["y"] = r4(e["y"] - oy)
+    for s in sprites:
+        s["x"] = r4(s["x"] - ox)
+        s["y"] = r4(s["y"] - oy)
+
+
+def _fresh_test(groups):
+    """PlayerDataTest evaluated on a fresh save (every bool false, every number 0): any group whose tests all pass.
+    Port of 3DSilksong tools/build_room.py _fresh_test (MIT)."""
+    if not groups:
+        return True
+    for grp in groups:
+        ok = True
+        for t in (grp or {}).get("Tests") or []:
+            typ, num = _int(t.get("Type")), _int(t.get("NumType"))
+            if typ == 0:
+                ok = ok and not _bool(t.get("BoolValue", 0))
+            elif typ in (1, 2, 3):
+                v = _num(t.get("FloatValue")) if typ == 2 else _int(t.get("IntValue"))
+                ok = ok and (0 == v if num == 0 else 0 != v if num == 1 else 0 < v if num == 2 else 0 > v)
+            else:
+                ok = False
+        if ok:
+            return True
+    return False

@@ -1,0 +1,16 @@
+{
+ "format": 1,
+ "source": "synthetic test pack",
+ "generator": "tests/core",
+ "scenes": [
+  "Shadow_01",
+  "Shadow_02",
+  "Shadow_Missing",
+  "../evil",
+  "Shadow_Broken"
+ ],
+ "music": {
+  "area": "audio/area.wav",
+  "boss": "audio/missing_boss.wav"
+ }
+}
