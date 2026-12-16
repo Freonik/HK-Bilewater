@@ -1,0 +1,41 @@
+{
+ "kind": "validator-crash:AttributeError@validate_pack.py:241",
+ "seed": 1143,
+ "mutations": [
+  "m_level_malformed"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "AttributeError: 'str' object has no attribute 'get'",
+ "trace": "Traceback (most recent call last):\n  File \"/home/claude/hk-bilewater/tests/fuzz/fuzz.py\", line 83, in run_validator\n    res = validate_pack.validate(pack)\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 241, in validate\n    lv = _load(lp, res)\n             ^^^^^^\nAttributeError: 'str' object has no attribute 'get'\n",
+ "count": 20,
+ "example_seeds": [
+  1143,
+  1292,
+  1389,
+  1403,
+  1547,
+  1608,
+  1687,
+  1821,
+  1979,
+  2212
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "No usable scene in the pack."
+  ],
+  "warnings": [
+   "Shadow_02: level.json is not valid JSON (Error converting value \"x\" to type 'Bilewater.Pack.LevelData'. Path '', line 1, position 3.), scene skipped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/19-validator-crash_AttributeError_validate_pack.py_241 1143",
+ "archived": false
+}

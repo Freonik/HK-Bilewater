@@ -1,0 +1,42 @@
+{
+ "kind": "security:sprite-png-outside-pack",
+ "seed": 1117,
+ "mutations": [
+  "m_collider",
+  "m_png"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "Shadow_02: sprite png '/etc/hostname' resolves to /etc/hostname",
+ "trace": null,
+ "count": 17,
+ "example_seeds": [
+  1117,
+  1181,
+  1486,
+  1496,
+  1524,
+  1576,
+  1585,
+  2314,
+  2409,
+  2497
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [
+   "scenes/Shadow_02/level.json sprites[0]: png path must be relative inside the scene folder: '/etc/hostname'"
+  ],
+  "warnings": [
+   "no gate leads outside the pack (the mod needs an entry gate)"
+  ]
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/15-security_sprite-png-outside-pack 1117",
+ "archived": false
+}

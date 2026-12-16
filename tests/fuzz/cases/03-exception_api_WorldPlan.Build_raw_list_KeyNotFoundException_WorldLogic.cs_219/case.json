@@ -1,0 +1,42 @@
+{
+ "kind": "exception:api:WorldPlan.Build(raw list):KeyNotFoundException@WorldLogic.cs:219",
+ "seed": 1002,
+ "mutations": [
+  "m_coord",
+  "m_enemy",
+  "m_many_rooms_no_gates",
+  "m_music"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "The given key 'Bilewater.Pack.GateData' was not present in the dictionary.",
+ "trace": "System.Collections.Generic.KeyNotFoundException: The given key 'Bilewater.Pack.GateData' was not present in the dictionary.\n  at System.Collections.Generic.Dictionary`2[TKey,TValue].get_Item (TKey key) [0x00021] in <12b418a7818c4ca0893feeaaf67f1e7f>:0 \n  at Bilewater.World.WorldPlan.Build (System.Collections.Generic.IList`1[T] levels, System.String entrySceneSetting, System.String entryGateSetting, System.String waterwaysScene, System.String waterwaysDoorName) [0x004c5] in /home/claude/hk-bilewater/mod/src/World/WorldLogic.cs:219 \n  at Bilewater.Fuzz.Runner+<ApiFuzz>c__AnonStoreyE.<>m__1 () [0x0001a] in /home/claude/hk-bilewater/tests/fuzz/FuzzRunner.cs:553 \n  at Bilewater.Fuzz.Runner.Timed[T] (System.String name, System.Func`1[TResult] f) [0x00013] in /home/claude/hk-bilewater/tests/fuzz/FuzzRunner.cs:125 ",
+ "count": 182,
+ "example_seeds": [
+  1002,
+  1022,
+  1034,
+  1035,
+  1043,
+  1060,
+  1065,
+  1074,
+  1079,
+  1091
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "no gate leads outside the pack (the mod needs an entry gate)"
+  ]
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/03-exception_api_WorldPlan.Build_raw_list_KeyNotFoundException_WorldLogic.cs_219 1002",
+ "archived": false
+}

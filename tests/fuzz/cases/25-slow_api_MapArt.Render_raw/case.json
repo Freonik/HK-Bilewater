@@ -1,0 +1,37 @@
+{
+ "kind": "slow:api:MapArt.Render(raw)",
+ "seed": 1738,
+ "mutations": [
+  "m_collider",
+  "m_coord"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "api:MapArt.Render(raw) took 2095 ms",
+ "trace": null,
+ "count": 6,
+ "example_seeds": [
+  1738,
+  1752,
+  2386,
+  2679,
+  2814,
+  2828
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "scenes/Shadow_01/level.json colliders[0]: 1500/1500 points outside the room bounds (role terrain)",
+   "no gate leads outside the pack (the mod needs an entry gate)"
+  ]
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/25-slow_api_MapArt.Render_raw 1738",
+ "archived": false
+}

@@ -63,7 +63,13 @@ namespace Bilewater.Actors
         private static ActorSprites TryLoad(string actorName)
         {
             if (string.IsNullOrEmpty(PackRoot)) return null;
-            string dir = Path.Combine(Path.Combine(PackRoot, "actors"), actorName);
+            // actor folder and frame PNGs: pack-relative, never outside the pack (PackPaths, same rule as the validator)
+            string dir = PackPaths.Resolve(PackRoot, Path.Combine(PackRoot, "actors"), actorName);
+            if (dir == null)
+            {
+                Modding.Logger.LogWarn("[Bilewater] Actor name '" + actorName + "' is not a safe folder name, using placeholder.");
+                return null;
+            }
             string json = Path.Combine(dir, "actor.json");
             if (!File.Exists(json)) return null;
             try
@@ -77,7 +83,14 @@ namespace Bilewater.Actors
                     AnimClip clip = new AnimClip { Name = kv.Key, Fps = kv.Value.Fps > 0f ? kv.Value.Fps : 12f, Loop = kv.Value.Loop };
                     foreach (FrameData f in kv.Value.Frames)
                     {
-                        Sprite s = SpriteLoader.Load(Path.Combine(dir, f.Png), f.Ppu, new Vector2(f.PivotX, f.PivotY));
+                        if (f == null) continue;
+                        string png = PackPaths.Resolve(PackRoot, dir, f.Png);
+                        if (png == null)
+                        {
+                            Modding.Logger.LogWarn("[Bilewater] Actor " + actorName + ": unsafe frame path '" + f.Png + "' skipped.");
+                            continue;
+                        }
+                        Sprite s = SpriteLoader.Load(png, f.Ppu, new Vector2(f.PivotX, f.PivotY));
                         if (s != null) clip.Frames.Add(s);
                     }
                     if (clip.Frames.Count > 0) a.Clips[kv.Key] = clip;

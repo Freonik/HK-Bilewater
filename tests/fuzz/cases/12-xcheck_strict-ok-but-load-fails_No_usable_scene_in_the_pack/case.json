@@ -1,0 +1,36 @@
+{
+ "kind": "xcheck:strict-ok-but-load-fails:No usable scene in the pack.",
+ "seed": 1059,
+ "mutations": [
+  "m_scene_name"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "validate_pack.py --strict accepts, PackLoader.Ok=false: No usable scene in the pack. | warnings: Invalid scene name in pack.json: '', skipped.",
+ "trace": null,
+ "count": 5,
+ "example_seeds": [
+  1059,
+  1078,
+  1390,
+  1514,
+  2770
+ ],
+ "validator": {
+  "strict_ok": true,
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "No usable scene in the pack."
+  ],
+  "warnings": [
+   "Invalid scene name in pack.json: '', skipped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/12-xcheck_strict-ok-but-load-fails_No_usable_scene_in_the_pack 1059",
+ "archived": false
+}

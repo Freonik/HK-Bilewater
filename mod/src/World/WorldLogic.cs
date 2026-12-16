@@ -27,14 +27,10 @@ namespace Bilewater.World
             return IsBw(hkScene) ? hkScene.Substring(Prefix.Length) : null;
         }
 
-        /// <summary>Scene names from the pack are used as folder names: reject anything that could escape the pack.</summary>
-        public static bool IsSafeName(string s)
-        {
-            if (string.IsNullOrEmpty(s) || s.Trim() != s) return false;
-            if (s.Contains("..") || s.IndexOf('/') >= 0 || s.IndexOf('\\') >= 0 || s.IndexOf(':') >= 0) return false;
-            foreach (char c in s) if (c < 32) return false;
-            return true;
-        }
+        /// <summary>Scene names from the pack are used as folder names: reject anything that could escape the pack or
+        /// that is not a usable, unambiguous folder name on Windows/Linux/macOS. The rule (and its mirror in the Python
+        /// validator) lives in <see cref="PackPaths.IsSafeName"/>.</summary>
+        public static bool IsSafeName(string s) { return PackPaths.IsSafeName(s); }
     }
 
     public static class GateNames
@@ -139,36 +135,66 @@ namespace Bilewater.World
         public readonly List<string> Problems = new List<string>();
         public bool Ok { get { return EntryHkScene != null && EntryGateObject != null; } }
 
+        private static readonly List<GateData> NoGates = new List<GateData>();
+
+        /// <summary>Gates of a level, never null.</summary>
+        private static List<GateData> GatesOf(LevelData l) { return l == null || l.Gates == null ? NoGates : l.Gates; }
+
         /// <param name="levels">valid levels in pack order</param>
         /// <param name="entrySceneSetting">Silksong scene name or empty for auto (Shadow_01)</param>
         /// <param name="entryGateSetting">gate name in that scene or empty for auto</param>
+        /// <remarks>Never throws: null levels / gate lists are skipped, of several levels with the same name only the
+        /// first is used (by identity), and an unexpected exception is reported as a Problem (plan not Ok).</remarks>
         public static WorldPlan Build(IList<LevelData> levels, string entrySceneSetting, string entryGateSetting,
                                       string waterwaysScene, string waterwaysDoorName)
+        {
+            try { return BuildInner(levels, entrySceneSetting, entryGateSetting, waterwaysScene, waterwaysDoorName); }
+            catch (Exception e)
+            {
+                WorldPlan failed = new WorldPlan();
+                failed.Problems.Add("World plan failed: " + e.GetType().Name + ": " + e.Message);
+                return failed;
+            }
+        }
+
+        private static WorldPlan BuildInner(IList<LevelData> levels, string entrySceneSetting, string entryGateSetting,
+                                            string waterwaysScene, string waterwaysDoorName)
         {
             WorldPlan plan = new WorldPlan();
             if (levels == null || levels.Count == 0) { plan.Problems.Add("No levels."); return plan; }
 
+            // First level of each name wins; later levels with the same name are ignored everywhere (identity checks).
             Dictionary<string, LevelData> byName = new Dictionary<string, LevelData>();
-            foreach (LevelData l in levels) if (l != null && l.Name != null && !byName.ContainsKey(l.Name)) byName[l.Name] = l;
+            List<LevelData> used = new List<LevelData>();
+            foreach (LevelData l in levels)
+            {
+                if (l == null || l.Name == null) continue;
+                if (byName.ContainsKey(l.Name)) { plan.Problems.Add("Level '" + l.Name + "' listed twice; the second one is ignored."); continue; }
+                byName[l.Name] = l;
+                used.Add(l);
+            }
+            if (used.Count == 0) { plan.Problems.Add("No levels."); return plan; }
 
             // ---- pass 1: object names (unique per scene) ----
             Dictionary<GateData, string> objName = new Dictionary<GateData, string>();
-            foreach (LevelData l in byName.Values)
+            Dictionary<GateData, LevelData> owner = new Dictionary<GateData, LevelData>(); // a gate object shared by two levels belongs to the first
+            foreach (LevelData l in used)
             {
-                HashSet<string> used = new HashSet<string>();
-                foreach (GateData g in l.Gates)
+                HashSet<string> taken = new HashSet<string>();
+                foreach (GateData g in GatesOf(l))
                 {
-                    if (g == null) continue;
+                    if (g == null || objName.ContainsKey(g)) continue;
                     string n = GateNames.ObjectName(g, l.Width, l.Height);
-                    if (used.Contains(n))
+                    if (taken.Contains(n))
                     {
                         int i = 2;
-                        while (used.Contains(n + "_" + i)) i++;
+                        while (taken.Contains(n + "_" + i)) i++;
                         plan.Problems.Add(l.Name + ": duplicate gate name '" + n + "', renamed to '" + n + "_" + i + "'.");
                         n = n + "_" + i;
                     }
-                    used.Add(n);
+                    taken.Add(n);
                     objName[g] = n;
+                    owner[g] = l;
                 }
             }
 
@@ -182,30 +208,32 @@ namespace Bilewater.World
             }
             if (entryLevel == null)
             {
-                if (!byName.TryGetValue("Shadow_01", out entryLevel)) entryLevel = FirstValid(levels);
+                if (!byName.TryGetValue("Shadow_01", out entryLevel)) entryLevel = used[0];
             }
-            if (entryLevel != null && !string.IsNullOrEmpty(entryGateSetting))
+            if (!string.IsNullOrEmpty(entryGateSetting))
             {
-                foreach (GateData g in entryLevel.Gates)
-                    if (g != null && (g.Name == entryGateSetting || (objName.ContainsKey(g) && objName[g] == entryGateSetting))) { entryGate = g; break; }
+                foreach (GateData g in GatesOf(entryLevel))
+                {
+                    string on;
+                    if (g != null && owner.ContainsKey(g) && owner[g] == entryLevel && objName.TryGetValue(g, out on) && (g.Name == entryGateSetting || on == entryGateSetting)) { entryGate = g; break; }
+                }
                 if (entryGate == null)
                     plan.Problems.Add("EntryGate '" + entryGateSetting + "' not found in " + entryLevel.Name + "; using the default.");
             }
-            if (entryLevel != null && entryGate == null)
+            if (entryGate == null)
             {
-                foreach (GateData g in entryLevel.Gates)
+                foreach (GateData g in GatesOf(entryLevel))
                 {
-                    if (g == null) continue;
+                    if (g == null || !owner.ContainsKey(g) || owner[g] != entryLevel) continue;
                     if (string.IsNullOrEmpty(g.TargetScene) || !g.TargetScene.StartsWith("Shadow_", StringComparison.Ordinal)) { entryGate = g; break; }
                 }
             }
             if (entryGate == null)
             {
                 // Fallback: the first gate of the first scene that has one.
-                foreach (LevelData l in levels)
+                foreach (LevelData l in used)
                 {
-                    if (l == null || !byName.ContainsKey(l.Name ?? "")) continue;
-                    foreach (GateData g in l.Gates) if (g != null) { entryGate = g; break; }
+                    foreach (GateData g in GatesOf(l)) if (g != null && owner.ContainsKey(g) && owner[g] == l) { entryGate = g; break; }
                     if (entryGate != null) { entryLevel = l; break; }
                 }
             }
@@ -220,12 +248,12 @@ namespace Bilewater.World
             }
 
             // ---- pass 2: classify gates ----
-            foreach (LevelData l in byName.Values)
+            foreach (LevelData l in used)
             {
                 ScenePlan sp = new ScenePlan { Level = l, HkScene = SceneNames.ToHk(l.Name) };
-                foreach (GateData g in l.Gates)
+                foreach (GateData g in GatesOf(l))
                 {
-                    if (g == null) continue;
+                    if (g == null || !owner.ContainsKey(g) || owner[g] != l) continue;
                     GatePlan gp = new GatePlan { Gate = g, ObjectName = objName[g] };
                     gp.Position = GateNames.FromName(gp.ObjectName);
                     LevelData target;
@@ -237,7 +265,7 @@ namespace Bilewater.World
                     }
                     else if (!string.IsNullOrEmpty(g.TargetScene) && g.TargetScene != l.Name && byName.TryGetValue(g.TargetScene, out target))
                     {
-                        string entry = ResolveEntry(target, g.EntryPoint, l.Name, objName);
+                        string entry = ResolveEntry(target, g.EntryPoint, l.Name, objName, owner);
                         if (entry != null)
                         {
                             gp.Kind = GateKind.Internal;
@@ -262,21 +290,18 @@ namespace Bilewater.World
             return plan;
         }
 
-        private static LevelData FirstValid(IList<LevelData> levels)
-        {
-            foreach (LevelData l in levels) if (l != null && l.Name != null) return l;
-            return null;
-        }
-
         /// <summary>Object name of the arrival gate in <paramref name="target"/>: the named entry point, else a gate of
-        /// the target that leads back to <paramref name="fromScene"/>, else null.</summary>
-        private static string ResolveEntry(LevelData target, string entryPoint, string fromScene, Dictionary<GateData, string> objName)
+        /// the target that leads back to <paramref name="fromScene"/>, else null. Only gates owned by the target count.</summary>
+        private static string ResolveEntry(LevelData target, string entryPoint, string fromScene, Dictionary<GateData, string> objName,
+                                           Dictionary<GateData, LevelData> owner)
         {
+            LevelData o;
+            string n;
             if (!string.IsNullOrEmpty(entryPoint))
-                foreach (GateData g in target.Gates)
-                    if (g != null && g.Name == entryPoint) return objName[g];
-            foreach (GateData g in target.Gates)
-                if (g != null && g.TargetScene == fromScene) return objName[g];
+                foreach (GateData g in GatesOf(target))
+                    if (g != null && g.Name == entryPoint && owner.TryGetValue(g, out o) && o == target && objName.TryGetValue(g, out n)) return n;
+            foreach (GateData g in GatesOf(target))
+                if (g != null && g.TargetScene == fromScene && owner.TryGetValue(g, out o) && o == target && objName.TryGetValue(g, out n)) return n;
             return null;
         }
     }

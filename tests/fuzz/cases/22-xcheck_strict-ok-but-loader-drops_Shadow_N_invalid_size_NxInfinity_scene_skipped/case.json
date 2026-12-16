@@ -1,0 +1,33 @@
+{
+ "kind": "xcheck:strict-ok-but-loader-drops:Shadow_N: invalid size NxInfinity, scene skipped.",
+ "seed": 1595,
+ "mutations": [
+  "m_size",
+  "m_scene_name"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "validate_pack.py --strict accepts, PackLoader drops content: Shadow_02: invalid size 118.82xInfinity, scene skipped.",
+ "trace": null,
+ "count": 3,
+ "example_seeds": [
+  1595,
+  2498,
+  2715
+ ],
+ "validator": {
+  "strict_ok": true,
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "Shadow_02: invalid size 118.82xInfinity, scene skipped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/22-xcheck_strict-ok-but-loader-drops_Shadow_N_invalid_size_NxInfinity_scene_skipped 1595",
+ "archived": false
+}

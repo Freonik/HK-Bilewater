@@ -1,0 +1,43 @@
+{
+ "kind": "xcheck:validator-ok-wav-rejected:bad sample rate N",
+ "seed": 1091,
+ "mutations": [
+  "m_music",
+  "m_coord",
+  "m_png"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "music['area'] = audio/area.wav: validate_pack.py accepts it, WavParser.Parse rejects it: bad sample rate 0",
+ "trace": null,
+ "count": 13,
+ "example_seeds": [
+  1091,
+  1259,
+  1401,
+  1527,
+  1857,
+  1885,
+  1914,
+  2002,
+  2204,
+  2389
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [
+   "pack.json: no scenes"
+  ],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "pack.json lists no scenes."
+  ],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/14-xcheck_validator-ok-wav-rejected_bad_sample_rate_N 1091",
+ "archived": false
+}

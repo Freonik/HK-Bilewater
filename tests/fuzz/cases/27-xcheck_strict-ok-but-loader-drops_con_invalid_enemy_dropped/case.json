@@ -1,0 +1,32 @@
+{
+ "kind": "xcheck:strict-ok-but-loader-drops:con: invalid enemy dropped.",
+ "seed": 2283,
+ "mutations": [
+  "m_enemy",
+  "m_scene_name",
+  "m_scene_name"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "validate_pack.py --strict accepts, PackLoader drops content: con: invalid enemy dropped.",
+ "trace": null,
+ "count": 1,
+ "example_seeds": [
+  2283
+ ],
+ "validator": {
+  "strict_ok": true,
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "con: invalid enemy dropped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/27-xcheck_strict-ok-but-loader-drops_con_invalid_enemy_dropped 2283",
+ "archived": true
+}

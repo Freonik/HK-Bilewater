@@ -1,0 +1,42 @@
+{
+ "kind": "portability:scene-name-invalid-on-windows",
+ "seed": 1010,
+ "mutations": [
+  "m_size",
+  "m_size",
+  "m_png",
+  "m_scene_name"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "scene name 'Shadow_01.' passes IsSafeName but is not a usable folder name on Windows (Path.Combine throws / reserved device name / trailing dot)",
+ "trace": null,
+ "count": 28,
+ "example_seeds": [
+  1010,
+  1074,
+  1110,
+  1221,
+  1338,
+  1346,
+  1406,
+  1471,
+  1616,
+  1656
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "no gate leads outside the pack (the mod needs an entry gate)"
+  ]
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/07-portability_scene-name-invalid-on-windows 1010",
+ "archived": true
+}

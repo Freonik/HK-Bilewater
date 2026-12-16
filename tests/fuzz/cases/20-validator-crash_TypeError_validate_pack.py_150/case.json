@@ -1,0 +1,39 @@
+{
+ "kind": "validator-crash:TypeError@validate_pack.py:150",
+ "seed": 1200,
+ "mutations": [
+  "m_gate_graph"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "TypeError: unhashable type: 'list'",
+ "trace": "Traceback (most recent call last):\n  File \"/home/claude/hk-bilewater/tests/fuzz/fuzz.py\", line 83, in run_validator\n    res = validate_pack.validate(pack)\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 235, in validate\n    levels, scene_gates = {}, {}\n        ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 150, in validate_level\n    if len(names) != len(set(names)):\n                         ~~~^^^^^^^\nTypeError: unhashable type: 'list'\n",
+ "count": 8,
+ "example_seeds": [
+  1200,
+  1252,
+  1977,
+  2458,
+  2492,
+  2646,
+  2707,
+  2819
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "No usable scene in the pack."
+  ],
+  "warnings": [
+   "Shadow_11: level.json is not valid JSON (Unexpected character encountered while parsing value: [. Path 'gates[0].name', line 1, position 106.), scene skipped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/20-validator-crash_TypeError_validate_pack.py_150 1200",
+ "archived": false
+}

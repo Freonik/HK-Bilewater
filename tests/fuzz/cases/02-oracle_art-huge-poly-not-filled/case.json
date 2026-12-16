@@ -1,0 +1,43 @@
+{
+ "kind": "oracle:art-huge-poly-not-filled",
+ "seed": 1000,
+ "mutations": [
+  "m_music",
+  "m_scenes_list",
+  "m_many_rooms_no_gates"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "room-covering terrain rectangle with corners at +-1e11 is not drawn (centre pixel 22,27,33)",
+ "trace": null,
+ "count": 569,
+ "example_seeds": [
+  1000,
+  1003,
+  1005,
+  1006,
+  1011,
+  1014,
+  1018,
+  1022,
+  1024,
+  1026
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [
+   "pack.json: no scenes"
+  ],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "pack.json lists no scenes."
+  ],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/02-oracle_art-huge-poly-not-filled 1000",
+ "archived": false
+}

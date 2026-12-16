@@ -1,0 +1,37 @@
+{
+ "kind": "xcheck:strict-ok-but-load-fails:pack.json is empty.",
+ "seed": 1090,
+ "mutations": [
+  "m_level_missing",
+  "m_gate_graph",
+  "m_manifest_malformed",
+  "m_gate_graph"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "validate_pack.py --strict accepts, PackLoader.Ok=false: pack.json is empty. | warnings: ",
+ "trace": null,
+ "count": 5,
+ "example_seeds": [
+  1090,
+  1435,
+  1438,
+  2043,
+  2607
+ ],
+ "validator": {
+  "strict_ok": true,
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "pack.json is empty."
+  ],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/13-xcheck_strict-ok-but-load-fails_pack.json_is_empty 1090",
+ "archived": false
+}

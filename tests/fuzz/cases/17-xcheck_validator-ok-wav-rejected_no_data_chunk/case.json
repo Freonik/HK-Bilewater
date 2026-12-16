@@ -1,0 +1,43 @@
+{
+ "kind": "xcheck:validator-ok-wav-rejected:no data chunk",
+ "seed": 1127,
+ "mutations": [
+  "m_coord",
+  "m_gate_graph",
+  "m_music"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "music['boss'] = audio/boss.wav: validate_pack.py accepts it, WavParser.Parse rejects it: no data chunk",
+ "trace": null,
+ "count": 20,
+ "example_seeds": [
+  1127,
+  1185,
+  1192,
+  1204,
+  1226,
+  1349,
+  1626,
+  1649,
+  1651,
+  1844
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [
+   "pack.json: no scenes"
+  ],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "pack.json lists no scenes."
+  ],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/17-xcheck_validator-ok-wav-rejected_no_data_chunk 1127",
+ "archived": false
+}

@@ -1,0 +1,31 @@
+{
+ "kind": "xcheck:strict-ok-but-loader-drops:Shadow_N: level.json is empty, scene skipped.",
+ "seed": 2933,
+ "mutations": [
+  "m_level_malformed",
+  "m_coord"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "validate_pack.py --strict accepts, PackLoader drops content: Shadow_01: level.json is empty, scene skipped.",
+ "trace": null,
+ "count": 1,
+ "example_seeds": [
+  2933
+ ],
+ "validator": {
+  "strict_ok": true,
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "Shadow_01: level.json is empty, scene skipped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/28-xcheck_strict-ok-but-loader-drops_Shadow_N_level.json_is_empty_scene_skipped 2933",
+ "archived": false
+}

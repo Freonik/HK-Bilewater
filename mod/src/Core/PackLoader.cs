@@ -32,16 +32,18 @@ namespace Bilewater.Core
             string rel;
             if (Manifest != null && Manifest.Music != null && Manifest.Music.TryGetValue(keyOrPath, out rel) && !string.IsNullOrEmpty(rel))
                 keyOrPath = rel;
+            // Pack-relative paths only: rooted paths, '..' and names Windows cannot open never resolve, and the
+            // resolved file must stay inside the pack (PackPaths.Resolve).
             try
             {
                 string dir;
                 if (levelName != null && LevelDirs.TryGetValue(levelName, out dir))
                 {
-                    string p = Path.Combine(dir, keyOrPath);
-                    if (File.Exists(p)) return p;
+                    string p = PackPaths.Resolve(Root, dir, keyOrPath);
+                    if (p != null && File.Exists(p)) return p;
                 }
-                string q = Path.Combine(Root, keyOrPath);
-                if (File.Exists(q)) return q;
+                string q = PackPaths.Resolve(Root, Root, keyOrPath);
+                if (q != null && File.Exists(q)) return q;
             }
             catch (Exception) { }
             return null;
@@ -87,9 +89,10 @@ namespace Bilewater.Core
 
             foreach (string scene in m.Scenes)
             {
-                if (!SceneNames.IsSafeName(scene)) { pack.Warnings.Add("Invalid scene name in pack.json: '" + scene + "', skipped."); continue; }
+                if (!SceneNames.IsSafeName(scene)) { pack.Warnings.Add("Invalid scene name in pack.json: '" + Printable(scene) + "', skipped."); continue; }
                 if (pack.ByName.ContainsKey(scene)) { pack.Warnings.Add("Scene " + scene + " listed twice, second entry ignored."); continue; }
-                string dir = Path.Combine(Path.Combine(root, "scenes"), scene);
+                string dir = PackPaths.Resolve(root, Path.Combine(root, "scenes"), scene);
+                if (dir == null) { pack.Warnings.Add("Invalid scene name in pack.json: '" + Printable(scene) + "', skipped."); continue; }
                 string file = Path.Combine(dir, "level.json");
                 if (!File.Exists(file)) { pack.Warnings.Add(scene + ": level.json missing, scene skipped."); continue; }
                 LevelData lvl;
@@ -104,11 +107,24 @@ namespace Bilewater.Core
             if (pack.Levels.Count == 0) { pack.Errors.Add("No usable scene in the pack."); return; }
 
             foreach (KeyValuePair<string, string> kv in m.Music)
-                if (pack.ResolveMusic(kv.Key, null) == null)
+            {
+                if (kv.Value != null && !PackPaths.IsSafeRelativePath(kv.Value))
+                    pack.Warnings.Add("Music '" + kv.Key + "' -> '" + kv.Value + "' is not a safe pack-relative path (music disabled for it).");
+                else if (pack.ResolveMusic(kv.Key, null) == null)
                     pack.Warnings.Add("Music '" + kv.Key + "' -> '" + kv.Value + "' not found (music disabled for it).");
+            }
         }
 
         private static bool Finite(float f) { return !float.IsNaN(f) && !float.IsInfinity(f); }
+
+        /// <summary>Control characters escaped for log lines.</summary>
+        private static string Printable(string s)
+        {
+            if (s == null) return "";
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(s.Length);
+            foreach (char c in s) if (c < 32 || c == 127) sb.Append("\\u").Append(((int)c).ToString("x4")); else sb.Append(c);
+            return sb.ToString();
+        }
 
         /// <summary>Fixes what can be fixed (nulls, sizes, bad entries removed) and returns false if unusable.</summary>
         private static bool ValidateLevel(LoadedPack pack, string scene, string dir, LevelData lvl)
@@ -134,13 +150,16 @@ namespace Bilewater.Core
             if (lvl.Gates == null) lvl.Gates = new List<GateData>();
             if (lvl.Enemies == null) lvl.Enemies = new List<EnemySpawn>();
 
-            int missing = 0, badSprites = 0;
-            string firstMissing = null;
+            int missing = 0, badSprites = 0, badPaths = 0;
+            string firstMissing = null, firstBadPath = null;
             List<SpriteData> sprites = new List<SpriteData>(lvl.Sprites.Count);
             foreach (SpriteData s in lvl.Sprites)
             {
                 if (s == null || string.IsNullOrEmpty(s.Png) || !Finite(s.X) || !Finite(s.Y) || !Finite(s.Z)) { badSprites++; continue; }
-                if (!File.Exists(Path.Combine(dir, s.Png))) { missing++; if (firstMissing == null) firstMissing = s.Png; continue; }
+                // Per-entry path check: an unsafe path drops this sprite only (never the whole pack).
+                string png = PackPaths.Resolve(pack.Root, dir, s.Png);
+                if (png == null) { badPaths++; if (firstBadPath == null) firstBadPath = s.Png; continue; }
+                if (!File.Exists(png)) { missing++; if (firstMissing == null) firstMissing = s.Png; continue; }
                 // Python's json writes NaN/Infinity literals, which Json.NET accepts: a NaN scale/rotation puts the
                 // renderer at an invalid AABB (Unity error every frame), a NaN ppu/pivot breaks Sprite.Create.
                 if (!Finite(s.Sx)) s.Sx = 1f;
@@ -153,6 +172,7 @@ namespace Bilewater.Core
             }
             lvl.Sprites = sprites;
             if (badSprites > 0) pack.Warnings.Add(scene + ": " + badSprites + " invalid sprite entries dropped.");
+            if (badPaths > 0) pack.Warnings.Add(scene + ": " + badPaths + " sprite entries with an unsafe png path dropped (first: '" + Printable(firstBadPath) + "').");
             if (missing > 0) pack.Warnings.Add(scene + ": " + missing + " sprite PNGs missing (first: " + firstMissing + ").");
 
             List<ColliderData> cols = new List<ColliderData>(lvl.Colliders.Count);

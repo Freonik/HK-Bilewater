@@ -1,0 +1,43 @@
+{
+ "kind": "swallowed:PackLoader.Load:ArgumentException@PackLoader.cs:143",
+ "seed": 1038,
+ "mutations": [
+  "m_png"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "PackLoader caught an unexpected exception; the whole pack is rejected",
+ "trace": "System.ArgumentException: Illegal characters in path.\n  at System.IO.Path.Combine (System.String path1, System.String path2) [0x00069] in <12b418a7818c4ca0893feeaaf67f1e7f>:0 \n  at Bilewater.Core.PackLoader.ValidateLevel (Bilewater.Core.LoadedPack pack, System.String scene, System.String dir, Bilewater.Pack.LevelData lvl) [0x00268] in /home/claude/hk-bilewater/mod/src/Core/PackLoader.cs:143 \n  at Bilewater.Core.PackLoader.LoadInner (Bilewater.Core.LoadedPack pack, System.String root) [0x00297] in /home/claude/hk-bilewater/mod/src/Core/PackLoader.cs:99 \n  at Bilewater.Core.PackLoader.Load (System.String root) [0x00013] in /home/claude/hk-bilewater/mod/src/Core/PackLoader.cs:59",
+ "count": 13,
+ "example_seeds": [
+  1038,
+  1051,
+  1267,
+  1334,
+  1549,
+  1562,
+  1637,
+  1841,
+  1844,
+  2393
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [
+   "scenes/Shadow_01/level.json sprites[0]: missing PNG nul\u0000.png"
+  ],
+  "warnings": [
+   "no gate leads outside the pack (the mod needs an entry gate)"
+  ]
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "Unexpected error while reading the pack: System.ArgumentException: Illegal characters in path.\n  at System.IO.Path.Combine (System.String path1, System.String path2) [0x00069] in <12b418a7818c4ca0893feeaaf67f1e7f>:0 \n  at Bilewater.Core.PackLoader.ValidateLevel (Bilewater.Core.LoadedPack pack, System.String scene, System.String dir, Bilewater.Pack.LevelData lvl) [0x00268] in /home/claude/hk-bilewa"
+  ],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/10-swallowed_PackLoader.Load_ArgumentException_PackLoader.cs_143 1038",
+ "archived": false
+}

@@ -1,0 +1,37 @@
+{
+ "kind": "slow:MapArt.Render(px,max)",
+ "seed": 1738,
+ "mutations": [
+  "m_collider",
+  "m_coord"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "MapArt.Render(px,max) took 2244 ms",
+ "trace": null,
+ "count": 7,
+ "example_seeds": [
+  1738,
+  1752,
+  1970,
+  2386,
+  2679,
+  2814,
+  2828
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "scenes/Shadow_01/level.json colliders[0]: 1500/1500 points outside the room bounds (role terrain)"
+  ]
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/24-slow_MapArt.Render_px_max 1738",
+ "archived": false
+}

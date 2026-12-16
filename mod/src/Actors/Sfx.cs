@@ -115,9 +115,10 @@ namespace Bilewater.Actors
             try
             {
                 string root = ActorLibrary.PackRoot;
-                if (!string.IsNullOrEmpty(root))
+                // actor folder: pack-relative, never outside the pack (PackPaths, same rule as the validator)
+                string dir = string.IsNullOrEmpty(root) ? null : PackPaths.Resolve(root, Path.Combine(root, "actors"), actorName);
+                if (dir != null)
                 {
-                    string dir = Path.Combine(Path.Combine(root, "actors"), actorName);
                     string json = Path.Combine(dir, "actor.json");
                     if (File.Exists(json))
                     {
@@ -126,7 +127,13 @@ namespace Bilewater.Actors
                         {
                             a = new ActorSounds { Dir = dir };
                             foreach (KeyValuePair<string, string> kv in d.Sounds)
-                                if (!string.IsNullOrEmpty(kv.Key) && !string.IsNullOrEmpty(kv.Value)) a.Files[kv.Key] = kv.Value;
+                            {
+                                if (string.IsNullOrEmpty(kv.Key) || string.IsNullOrEmpty(kv.Value)) continue;
+                                // per-entry path check: an unsafe sound path drops that sound only
+                                string f = PackPaths.Resolve(root, dir, kv.Value);
+                                if (f == null) { WarnOnce("path:" + actorName + "/" + kv.Key, "[Bilewater] Sound " + actorName + "/" + kv.Key + ": unsafe path '" + kv.Value + "' skipped."); continue; }
+                                a.Files[kv.Key] = f;
+                            }
                         }
                     }
                 }
@@ -165,7 +172,7 @@ namespace Bilewater.Actors
             List<string> v = Variants(a, key);
             if (v.Count == 0) return null;
             string pick = v[v.Count == 1 ? 0 : rng.Next(v.Count)];
-            return Load(Path.Combine(a.Dir, a.Files[pick].Replace('/', Path.DirectorySeparatorChar)));
+            return Load(a.Files[pick]);   // already resolved (and checked) by Table()
         }
 
         private static AudioClip Load(string file)
@@ -202,8 +209,7 @@ namespace Bilewater.Actors
                 bool haveFmt = false;
                 while (pos + 8 <= b.Length)
                 {
-                    int size = I32(b, pos + 4);
-                    if (size < 0) { error = "corrupt chunk size"; return false; }
+                    long size = (uint)I32(b, pos + 4);   // unsigned: sizes >= 2^31 are legal (streamed WAVs)
                     int body = pos + 8;
                     if (Tag(b, pos, "fmt "))
                     {
@@ -222,10 +228,10 @@ namespace Bilewater.Actors
                     else if (Tag(b, pos, "data"))
                     {
                         dataOff = body;
-                        dataLen = Math.Min(size, b.Length - body);
+                        dataLen = (int)Math.Min(size, (long)b.Length - body);
                         break;
                     }
-                    long next = (long)body + size + (size & 1);
+                    long next = body + size + (size & 1);
                     if (next > b.Length) break;
                     pos = (int)next;
                 }

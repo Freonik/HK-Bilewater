@@ -1,0 +1,40 @@
+{
+ "kind": "validator-crash:TypeError@validate_pack.py:246",
+ "seed": 1584,
+ "mutations": [
+  "m_settings",
+  "m_gate_graph"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "TypeError: unhashable type: 'list'",
+ "trace": "Traceback (most recent call last):\n  File \"/home/claude/hk-bilewater/tests/fuzz/fuzz.py\", line 83, in run_validator\n    res = validate_pack.validate(pack)\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 246, in validate\n    mu = lv.get(\"music\") if isinstance(lv, dict) else None\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: unhashable type: 'list'\n",
+ "count": 10,
+ "example_seeds": [
+  1584,
+  2086,
+  2134,
+  2146,
+  2356,
+  2527,
+  2704,
+  2771,
+  2788,
+  2855
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "Shadow_08: level.json is not valid JSON (Unexpected character encountered while parsing value: [. Path 'gates[0].entryPoint', line 1, position 196.), scene skipped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/21-validator-crash_TypeError_validate_pack.py_246 1584",
+ "archived": false
+}

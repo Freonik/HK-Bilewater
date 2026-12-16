@@ -26,6 +26,8 @@ z *Hollow Knight: Silksong*: místnosti, hudbu, červí vodu, nepřátele, arén
 | Červí voda | Místo Silk: při vstupu −11 SOUL a dalších −11 každých 1,5 s, blokuje získávání SOUL. Čistí ji 3 s v čisté vodě, odpočinek u pramene (místo lavičky), odchod z Bilewater nebo smrt. |
 | Lavičky | V Bilewater nejsou respawn body (HK by nedokázal načíst vlastní scénu). Lavička = pramen, který vyléčí a vyčistí. Po smrti se objevíš u poslední normální lavičky, stín u dveří ve Waterways. |
 | Nepřátelé | Stilkin, Stilkin Trapper, Swamp Squit, Miremite, Bloatroach, Slubberlug, Mothleaf Lagnia, Muckroach – chování podle Silksongu (viz `docs/ENEMIES.md`). |
+| Phantom | Exhaust Organ (`Organ_01`, přes `Dust_09`): Phantom podle jejího FSM ze Silksongu (výpady, hod jehly, Cross Stitch, Lightfall, zuřivost s mlhou), na 0 HP ji odrazíš kouzlem. Odměna **+1 Pale Ore**. Viz `docs/PHANTOM.md`. |
+| Pasti | Nástražné dráty, vrhače kůlů, houpací koule s bodáky, rozpadající se plošiny, falešná lavička (`docs/TRAPS.md`). |
 | Groal | Aréna `Shadow_18`: 5 vln, falešný konec, Groal (650 HP, 2. fáze od 60 %): plivání, nasátí a polknutí (vymačkáš se 4 stisky, zevnitř můžeš sekat), ponoření s přivoláním / ostnatou koulí, stagger, ve 2. fázi ohnivé koule. Odměna **+1 charm notch**. Viz `docs/BOSS.md`. |
 
 ## Mapa
@@ -80,11 +82,13 @@ ukončení hry nebo první změně v menu). Soubor upravuj jen při vypnuté hř
 ## Stav a známá rizika – čti prosím
 
 Kód se kompiluje proti skutečným DLL HK 1.5.78 + API v77 bez chyb a varování, prošel automatickými testy
-(235 testů core, 88 testů extraktoru) a dvěma nezávislými review. **Ve hře ale zatím nebyl spuštěn** – nikdo z nás
+(370 core, 65 nepřátelé, 238 extraktor, kontrola IL patche, fuzz 4000 náhodných packů bez chyby) a sedmi nezávislými review
+(`docs/REVIEW_*.md`). **Ve hře ale zatím nebyl spuštěn** – nikdo z nás
 nemá v tomhle prostředí HK ani Silksong. Nejpravděpodobnější místa, kde se něco ukáže až při hraní:
 
-- Extraktor na skutečných souborech Silksongu (Unity 6) – testován jen na veřejných Unity souborech. Pošli `pack\extract_log.txt`.
-- Pozice dveří ve Waterways_01 (dá se přepsat v nastavení) a vzhled místností (pořadí vrstev, parallax se neexportuje).
+- Extraktor na skutečných souborech Silksongu (Unity 6) – testován jen na veřejných Unity souborech. Nejdřív spusť
+  `extract.bat --self-check` a pošli `pack\self_check.txt`, potom celou extrakci a `pack\extract_log.txt`.
+- Pozice dveří ve Waterways_01 (dá se přepsat v nastavení) a vzhled místností (pořadí vrstev).
 - Hodnoty označené v kódu `// TUNE:` (dosahy, poškození, časování, kde výzkum neměl přesná čísla).
 
 **Když něco nefunguje:** pošli `ModLog.txt` (`%USERPROFILE%\AppData\LocalLow\Team Cherry\Hollow Knight\ModLog.txt`) a případně

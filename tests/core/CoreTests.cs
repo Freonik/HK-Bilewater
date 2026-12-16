@@ -3,6 +3,7 @@
 // Build + run: tests/core/run.sh
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using Bilewater.Core;
@@ -45,6 +46,7 @@ public static class CoreTests
         MapLayoutTests(packDir, args.Length > 1 ? args[1] : null);
         MapArtTests();
         MapSaveTests();
+        FuzzRegressionTests();
         Console.WriteLine(failures == 0 ? "ALL " + checks + " CHECKS PASSED" : failures + " of " + checks + " CHECKS FAILED");
         return failures == 0 ? 0 : 1;
     }
@@ -596,5 +598,206 @@ public static class CoreTests
         SaveData back = JsonConvert.DeserializeObject<SaveData>(JsonConvert.SerializeObject(nul));
         Check(back.IsVisited("BW_Shadow_01") && back.visitedRooms.Count == 1, "visitedRooms round trip");
         Check(!JsonConvert.SerializeObject(nul).Contains("Repair"), "helpers are not serialised");
+    }
+
+    // ---------------------------------------------------------------------------------------------- docs/FUZZ.md
+    // One block per bug of docs/FUZZ.md ("Fixed" section); the saved repros in tests/fuzz/cases are also replayed by
+    // tests/extractor/test_fuzz_regressions.py::test_saved_fuzz_case_fixed.
+    private static LevelData Room(float w, float h) { return new LevelData { Name = "R", Width = w, Height = h }; }
+
+    private static double TimeRender(LevelData l, float px, int md, out MapImage img)
+    {
+        MapArt.Render(l, px, md);   // JIT warm-up
+        Stopwatch sw = Stopwatch.StartNew();
+        img = MapArt.Render(l, px, md);
+        return sw.Elapsed.TotalMilliseconds;
+    }
+
+    private static string TempPack(string name)
+    {
+        string d = Path.Combine(Path.GetTempPath(), "bw-core-fuzzreg-" + name + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(d);
+        return d;
+    }
+
+    private static void WritePack(string root, string[] scenes, string musicJson, Func<string, string> levelJson)
+    {
+        StringBuilder sc = new StringBuilder();
+        foreach (string s in scenes) sc.Append(sc.Length > 0 ? "," : "").Append(JsonConvert.ToString(s));
+        File.WriteAllText(Path.Combine(root, "pack.json"), "{\"format\":1,\"generator\":\"t\",\"scenes\":[" + sc + "],\"music\":" + (musicJson ?? "{}") + "}");
+        foreach (string s in scenes)
+        {
+            string dir = Path.Combine(Path.Combine(root, "scenes"), s);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "level.json"), levelJson(s));
+        }
+    }
+
+    private static string Level(string name, string sprites, string music)
+    {
+        return "{\"name\":" + JsonConvert.ToString(name) + ",\"width\":40,\"height\":20,\"music\":" + (music == null ? "null" : JsonConvert.ToString(music))
+               + ",\"sprites\":[" + sprites + "],\"colliders\":[],\"gates\":[{\"name\":\"left1\",\"x\":0.5,\"y\":3,\"w\":1,\"h\":4,"
+               + "\"targetScene\":\"Aqueduct_04\",\"entryPoint\":\"right1\",\"respawnX\":2,\"respawnY\":1,\"respawnFacingRight\":true}],\"enemies\":[]}";
+    }
+
+    private static string Sprite(string png)
+    {
+        return "{\"png\":" + JsonConvert.ToString(png) + ",\"x\":1,\"y\":1,\"ppu\":64,\"pivotX\":0.5,\"pivotY\":0.5}";
+    }
+
+    private static void FuzzRegressionTests()
+    {
+        MapImage img;
+        // Bug 1 (cases 23/24/25): far zig-zag edges froze MapArt.Render (9.5 s); now clipped + budgeted.
+        LevelData zig = Room(29.2f, 16.6f);
+        List<float[]> zz = new List<float[]>();
+        for (int i = 0; i < 1500; i++) zz.Add(new[] { i % 2 == 0 ? 1e7f : -1e7f, 8f + (i % 7) });
+        zig.Colliders.Add(new ColliderData { Shape = "edge", Role = "terrain", Points = zz });
+        double ms = TimeRender(zig, 2f, 768, out img);
+        Check(ms < 100, "bug 1: 1500-point zig-zag at +-1e7 renders in < 100 ms (" + ms.ToString("0.0") + " ms)");
+        byte r, g, b, a;
+        img.Get(img.Width / 2, (int)(10 * img.Scale), out r, out g, out b, out a);
+        Check(r == MapArt.Edge[0] && g == MapArt.Edge[1], "bug 1: clipped zig-zag still drawn across the room");
+        ms = TimeRender(zig, 40f, 2048, out img);
+        Check(ms < 100, "bug 1: zig-zag at 40 px/unit, 2048 px in < 100 ms (" + ms.ToString("0.0") + " ms)");
+        LevelData zig2 = Room(40f, 20f);
+        List<float[]> z2 = new List<float[]>();
+        for (int i = 0; i < 20000; i++) z2.Add(new[] { i % 2 == 0 ? 1e6f : -1e6f, (i * 7919 % 2000) / 100f });
+        zig2.Colliders.Add(new ColliderData { Shape = "edge", Role = "terrain", Points = z2 });
+        ms = TimeRender(zig2, 2f, 768, out img);
+        Check(ms < 100, "bug 1: 20 000-point zig-zag at +-1e6 in < 100 ms (was 38 s; " + ms.ToString("0.0") + " ms)");
+        Random rng = new Random(5);
+        LevelData blob = Room(72f, 55f);
+        List<float[]> bp = new List<float[]>();
+        for (int i = 0; i < 50000; i++) bp.Add(new[] { (float)(rng.NextDouble() * 72), (float)(rng.NextDouble() * 55) });
+        blob.Colliders.Add(new ColliderData { Shape = "poly", Role = "terrain", Points = bp });
+        blob.Colliders.Add(new ColliderData { Shape = "poly", Role = "water", Points = bp });
+        foreach (float px in new[] { 0.5f, 2f, 40f })
+            foreach (int md in new[] { 768, 2048 })
+            {
+                ms = TimeRender(blob, px, md, out img);
+                Check(ms < 100, "bug 1: 50 000-point random polygon (fill + water + outline) px=" + px + " max=" + md + " in < 100 ms (" + ms.ToString("0.0") + " ms)");
+                Check(img.Simplified, "bug 1: absurd polygon reported as Simplified");
+            }
+        // Real-sized content is never simplified.
+        LevelData normal = Room(120f, 40f);
+        for (int k = 0; k < 40; k++)
+        {
+            List<float[]> poly = new List<float[]>();
+            for (int i = 0; i < 64; i++)
+            {
+                double t = i * Math.PI * 2 / 64;
+                poly.Add(new[] { (float)(3 + k * 2.9 + 1.4 * Math.Cos(t)), (float)(20 + 15 * Math.Sin(t)) });
+            }
+            normal.Colliders.Add(new ColliderData { Shape = "poly", Role = k % 3 == 0 ? "water" : "terrain", Points = poly });
+        }
+        img = MapArt.Render(normal, 2f, 768);
+        Check(!img.Simplified, "bug 1: 40 ordinary polygons render without simplification");
+
+        // Bug 11 (case 02): rectangles with corners beyond +-2^31 px were dropped (int overflow).
+        foreach (float m in new[] { 1e9f, 1e10f, 1e12f, 1e20f, 3e38f })
+        {
+            LevelData big = Room(40f, 20f);
+            big.Colliders.Add(new ColliderData { Shape = "poly", Role = "terrain", Points = new List<float[]> { new[] { -m, -m }, new[] { m, -m }, new[] { m, m }, new[] { -m, m } } });
+            img = MapArt.Render(big);
+            img.Get(img.Width / 2, img.Height / 2, out r, out g, out b, out a);
+            Check(r == MapArt.Solid[0] && g == MapArt.Solid[1] && b == MapArt.Solid[2], "bug 11: room-covering terrain with corners at +-" + m + " is filled");
+        }
+        // Liang-Barsky helper.
+        double x0 = -1e12, y0 = 5, x1 = 1e12, y1 = 5;
+        Check(MapArt.ClipSegment(ref x0, ref y0, ref x1, ref y1, 0, 0, 10, 10) && x0 == 0 && x1 == 10 && y0 == 5 && y1 == 5, "ClipSegment clips a huge horizontal segment");
+        x0 = -5; y0 = -5; x1 = -1; y1 = 20;
+        Check(!MapArt.ClipSegment(ref x0, ref y0, ref x1, ref y1, 0, 0, 10, 10), "ClipSegment rejects a segment left of the box");
+
+        // Bug 10 (case 01) + part of bug 7 (case 04): data size >= 2^31 (0xFFFFFFFF of streamed WAVs) is clamped.
+        string err;
+        short[] smp = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        foreach (uint size in new uint[] { 0xFFFFFFFFu, 0x80000000u, 0xFFFFFFFEu, 1000u })
+        {
+            byte[] w = MakeWav(1, 1, 22050, 16, smp, false, false);
+            BitConverter.GetBytes(size).CopyTo(w, w.Length - smp.Length * 2 - 4);
+            WavData d = WavParser.Parse(w, out err);
+            Check(d != null && d.Frames == smp.Length && d.Samples[9] == 10 / 32768f, "bug 10: data size 0x" + size.ToString("X8") + " clamped (" + err + ")");
+        }
+        byte[] huge = MakeWav(1, 1, 22050, 16, smp, false, false);
+        BitConverter.GetBytes(0xFFFFFFF0u).CopyTo(huge, 16);   // fmt chunk size: the chunk walk stops, no data chunk
+        Check(WavParser.Parse(huge, out err) == null && err == "no data chunk", "bug 10: oversized fmt chunk -> 'no data chunk' (" + err + ")");
+
+        // Bug 12 (case 07) / bug 5: names that are not usable folders on Windows.
+        foreach (string bad in new[] { "q|uote\"<>*?", "con", "NUL", "Con.txt", "nul .wav", "com1", "LPT9.png", "lpt\u00b9", "conin$",
+                                       "Shadow_01.", "Shadow_01 ", " Shadow_01", "a*b", "a?b", "a<b", "a>b", "a|b", "a\"b", "a:b", "C:x",
+                                       "x..y", "..", ".", "", null, "a\u0000b", "a\u007fb", "\u00a0x", "x\u3000", "a/b", "a\\b" })
+            Check(!SceneNames.IsSafeName(bad), "bug 12: '" + bad + "' rejected");
+        foreach (string good in new[] { "Shadow_01", "Organ_01", "com10", "console", ".hidden", "a.b", "Swamp Mosquito", "caf\u00e9" })
+            Check(SceneNames.IsSafeName(good), "bug 12: '" + good + "' accepted");
+
+        // Bugs 2 + 3 (cases 10, 15, 9): one bad sprite / music path drops that entry only, nothing escapes the pack.
+        string root = TempPack("paths");
+        try
+        {
+            string pack = Path.Combine(root, "pack");
+            Directory.CreateDirectory(pack);
+            File.WriteAllText(Path.Combine(root, "outside.png"), "x");
+            File.WriteAllBytes(Path.Combine(root, "outside.wav"), MakeWav(1, 1, 22050, 16, smp, false, false));
+            string[] bads = { "nul\u0000.png", "/etc/hostname", "../../../outside.png", "../../outside.png", "a|b.png", "a\"b.png",
+                              "a<b.png", "a*b.png", "a?b.png", "C:\\x.png", "\\\\srv\\share\\x.png", "con.png", "sprites/nul.png",
+                              "x.png.", "sprites//x.png", "./ok.png", "sprites/../ok.png", "", "tab\t.png" };
+            StringBuilder sp = new StringBuilder(Sprite("ok.png"));
+            foreach (string bad in bads) sp.Append(",").Append(Sprite(bad));
+            WritePack(pack, new[] { "Shadow_01", "Shadow_02" }, "{\"area\":\"audio/area.wav\",\"boss\":\"../outside.wav\",\"abs\":" + JsonConvert.ToString(Path.Combine(root, "outside.wav")) + "}",
+                      s => Level(s, s == "Shadow_01" ? sp.ToString() : Sprite("ok.png"), s == "Shadow_01" ? "../../../outside.wav" : "area"));
+            Directory.CreateDirectory(Path.Combine(pack, "audio"));
+            File.WriteAllBytes(Path.Combine(Path.Combine(pack, "audio"), "area.wav"), MakeWav(1, 1, 22050, 16, smp, false, false));
+            foreach (string s in new[] { "Shadow_01", "Shadow_02" }) File.WriteAllText(Path.Combine(Path.Combine(Path.Combine(pack, "scenes"), s), "ok.png"), "png");
+            LoadedPack p = PackLoader.Load(pack);
+            Check(p.Ok, "bug 2: pack with bad sprite paths still loads (" + string.Join(" | ", p.Errors) + ")");
+            Eq(2, p.Levels.Count, "bug 2: both scenes kept");
+            if (p.Ok)
+            {
+                Eq(1, p.ByName["Shadow_01"].Sprites.Count, "bug 2/3: only the good sprite of Shadow_01 kept");
+                Eq("ok.png", p.ByName["Shadow_01"].Sprites[0].Png, "bug 2/3: kept sprite");
+                Check(Any(p.Warnings, "unsafe png path dropped"), "bug 2: dropped sprites reported");
+                Check(p.ResolveMusic("boss", null) == null, "bug 3: music '../outside.wav' does not resolve");
+                Check(p.ResolveMusic("abs", null) == null, "bug 3: absolute music path does not resolve");
+                Check(p.ResolveMusic("../outside.wav", null) == null, "bug 3: raw '../' music path does not resolve");
+                Check(p.ResolveMusic("../../../outside.wav", "Shadow_01") == null, "bug 3: level-relative escape does not resolve");
+                string area = p.ResolveMusic("area", "Shadow_02");
+                Check(area != null && PackPaths.IsInside(pack, area), "bug 3: in-pack music still resolves");
+                Check(Any(p.Warnings, "Music 'boss'") && Any(p.Warnings, "Music 'abs'"), "bug 3: unsafe music reported");
+            }
+            Check(PackPaths.Resolve(pack, pack, "a/../../x") == null && PackPaths.Resolve(pack, pack, "scenes/Shadow_01/ok.png") != null, "PackPaths.Resolve");
+            Check(!PackPaths.IsInside(pack, pack) && !PackPaths.IsInside(pack, pack + "x/y") && PackPaths.IsInside(pack, Path.Combine(pack, "y")), "PackPaths.IsInside");
+
+            // Bug 12: an unusable scene name only skips that scene.
+            string pack2 = Path.Combine(root, "pack2");
+            Directory.CreateDirectory(pack2);
+            WritePack(pack2, new[] { "Shadow_01", "con", "Shadow_02.", "q|u" }, null, s => Level(s, "", null));
+            LoadedPack p2 = PackLoader.Load(pack2);
+            Check(p2.Ok && p2.Levels.Count == 1 && p2.Levels[0].Name == "Shadow_01", "bug 12: unusable scene names skipped, pack loads");
+            Check(Any(p2.Warnings, "Invalid scene name in pack.json: 'con'"), "bug 12: 'con' reported");
+        }
+        finally { try { Directory.Delete(root, true); } catch (Exception) { } }
+
+        // Bug 13 (case 05): null gate list.
+        GateData gl = new GateData { Name = "left1", X = 0.5f, Y = 5, TargetScene = "Aqueduct_04" };
+        LevelData withGate = Room(40f, 20f); withGate.Name = "A"; withGate.Gates.Add(gl);
+        WorldPlan plan = null;
+        try { plan = WorldPlan.Build(new List<LevelData> { new LevelData { Name = "N", Width = 40, Height = 20, Gates = null }, withGate }, "", "", "W", "d"); }
+        catch (Exception e) { Check(false, "bug 13: WorldPlan.Build threw " + e.GetType().Name); }
+        Check(plan != null && plan.Ok && plan.EntryHkScene == "BW_A", "bug 13: null Gates skipped, entry found");
+        try { plan = WorldPlan.Build(new List<LevelData> { new LevelData { Name = "N", Width = 40, Height = 20, Gates = null }, null, new LevelData { Name = null } }, "N", "x", "W", "d"); }
+        catch (Exception e) { plan = null; Check(false, "bug 13: WorldPlan.Build threw " + e.GetType().Name); }
+        Check(plan != null && !plan.Ok && plan.Problems.Count > 0, "bug 13: only null gate lists -> not Ok with a problem");
+
+        // Bug 14 (case 03): two levels with the same name; the fallback picked the shadowed one's gate.
+        LevelData lx1 = Room(40f, 20f); lx1.Name = "X";
+        LevelData lx2 = Room(40f, 20f); lx2.Name = "X"; lx2.Gates.Add(new GateData { Name = "left1", X = 0.5f, Y = 5, TargetScene = "Aqueduct_04" });
+        try { plan = WorldPlan.Build(new List<LevelData> { lx1, lx2 }, "", "", "W", "d"); }
+        catch (Exception e) { plan = null; Check(false, "bug 14: WorldPlan.Build threw " + e.GetType().Name); }
+        Check(plan != null && !plan.Ok && Any(plan.Problems, "listed twice"), "bug 14: duplicate name -> second level ignored, reported");
+        LevelData ly1 = Room(40f, 20f); ly1.Name = "Y"; ly1.Gates.Add(new GateData { Name = "right1", X = 39.5f, Y = 5, TargetScene = "Aqueduct_04" });
+        try { plan = WorldPlan.Build(new List<LevelData> { lx1, lx2, ly1 }, "", "", "W", "d"); }
+        catch (Exception e) { plan = null; Check(false, "bug 14: WorldPlan.Build threw " + e.GetType().Name); }
+        Check(plan != null && plan.Ok && plan.EntryHkScene == "BW_Y" && plan.Scenes.Count == 2, "bug 14: entry from a real level, shadowed duplicate unused");
     }
 }

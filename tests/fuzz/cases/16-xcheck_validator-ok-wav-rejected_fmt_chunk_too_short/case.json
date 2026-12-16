@@ -1,0 +1,44 @@
+{
+ "kind": "xcheck:validator-ok-wav-rejected:fmt chunk too short",
+ "seed": 1124,
+ "mutations": [
+  "m_coord",
+  "m_collider",
+  "m_gate_graph",
+  "m_music"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "music['area'] = audio/area.wav: validate_pack.py accepts it, WavParser.Parse rejects it: fmt chunk too short",
+ "trace": null,
+ "count": 15,
+ "example_seeds": [
+  1124,
+  1244,
+  1260,
+  1411,
+  1553,
+  1677,
+  1816,
+  2071,
+  2130,
+  2372
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [
+   "pack.json: no scenes"
+  ],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "pack.json lists no scenes."
+  ],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/16-xcheck_validator-ok-wav-rejected_fmt_chunk_too_short 1124",
+ "archived": false
+}

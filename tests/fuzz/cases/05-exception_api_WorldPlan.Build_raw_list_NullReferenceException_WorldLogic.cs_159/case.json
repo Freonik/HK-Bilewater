@@ -1,0 +1,37 @@
+{
+ "kind": "exception:api:WorldPlan.Build(raw list):NullReferenceException@WorldLogic.cs:159",
+ "seed": 1004,
+ "mutations": [],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "Object reference not set to an instance of an object",
+ "trace": "System.NullReferenceException: Object reference not set to an instance of an object\n  at Bilewater.World.WorldPlan.Build (System.Collections.Generic.IList`1[T] levels, System.String entrySceneSetting, System.String entryGateSetting, System.String waterwaysScene, System.String waterwaysDoorName) [0x000ce] in /home/claude/hk-bilewater/mod/src/World/WorldLogic.cs:159 \n  at Bilewater.Fuzz.Runner+<ApiFuzz>c__AnonStoreyE.<>m__1 () [0x0001a] in /home/claude/hk-bilewater/tests/fuzz/FuzzRunner.cs:553 \n  at Bilewater.Fuzz.Runner.Timed[T] (System.String name, System.Func`1[TResult] f) [0x00013] in /home/claude/hk-bilewater/tests/fuzz/FuzzRunner.cs:125 ",
+ "count": 404,
+ "example_seeds": [
+  1004,
+  1008,
+  1010,
+  1016,
+  1019,
+  1020,
+  1028,
+  1033,
+  1040,
+  1041
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "no gate leads outside the pack (the mod needs an entry gate)"
+  ]
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/05-exception_api_WorldPlan.Build_raw_list_NullReferenceException_WorldLogic.cs_159 1004",
+ "archived": false
+}

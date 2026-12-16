@@ -1,4 +1,7 @@
 // Unity-free PCM16 WAV parser (RIFF/WAVE, PCM or WAVE_FORMAT_EXTENSIBLE with PCM sub-format). Unit-tested.
+// The acceptance rules are MIRRORED by extractor/validate_pack.py wav_check() (plus the stricter music rule there:
+// PCM16, 1-2 channels). Chunk sizes are unsigned 32-bit: a data size larger than the file (truncated file, or
+// 0xFFFFFFFF as written by encoders streaming to a pipe) is clamped to the bytes present.
 using System;
 
 namespace Bilewater.World
@@ -33,8 +36,7 @@ namespace Bilewater.World
                 int dataOff = -1, dataLen = 0;
                 while (pos + 8 <= b.Length)
                 {
-                    int size = I32(b, pos + 4);
-                    if (size < 0) { error = "corrupt chunk size"; return null; }
+                    long size = (uint)I32(b, pos + 4);   // unsigned: sizes >= 2^31 are legal (streamed WAVs)
                     int body = pos + 8;
                     if (Tag(b, pos, "fmt "))
                     {
@@ -54,10 +56,10 @@ namespace Bilewater.World
                     else if (Tag(b, pos, "data"))
                     {
                         dataOff = body;
-                        dataLen = Math.Min(size, b.Length - body); // tolerate truncated files
+                        dataLen = (int)Math.Min(size, (long)b.Length - body); // tolerate truncated / streamed files
                         break;
                     }
-                    long next = (long)body + size + (size & 1); // chunks are word aligned
+                    long next = body + size + (size & 1); // chunks are word aligned
                     if (next > b.Length) break;
                     pos = (int)next;
                 }

@@ -1,0 +1,44 @@
+{
+ "kind": "xcheck:validator-ok-wav-rejected:corrupt chunk size",
+ "seed": 1002,
+ "mutations": [
+  "m_coord",
+  "m_enemy",
+  "m_many_rooms_no_gates",
+  "m_music"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "music['area'] = audio/area.wav: validate_pack.py accepts it, WavParser.Parse rejects it: corrupt chunk size",
+ "trace": null,
+ "count": 16,
+ "example_seeds": [
+  1002,
+  1224,
+  1405,
+  1550,
+  1583,
+  1713,
+  1887,
+  2147,
+  2148,
+  2246
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [
+   "pack.json: no scenes"
+  ],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "pack.json lists no scenes."
+  ],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/04-xcheck_validator-ok-wav-rejected_corrupt_chunk_size 1002",
+ "archived": false
+}

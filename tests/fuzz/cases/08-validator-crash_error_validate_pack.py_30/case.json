@@ -1,0 +1,40 @@
+{
+ "kind": "validator-crash:error@validate_pack.py:30",
+ "seed": 1017,
+ "mutations": [
+  "m_collider",
+  "m_collider",
+  "m_png",
+  "m_level_missing"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "error: unpack requires a buffer of 8 bytes",
+ "trace": "Traceback (most recent call last):\n  File \"/home/claude/hk-bilewater/tests/fuzz/fuzz.py\", line 83, in run_validator\n    res = validate_pack.validate(pack)\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 235, in validate\n    levels, scene_gates = {}, {}\n        ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 93, in validate_level\n    png_cache[rel] = _png_size(p) if os.path.isfile(p) else False\n                     ~~~~~~~~~^^^\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 30, in _png_size\n    return struct.unpack(\">II\", head[16:24])\n           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\nstruct.error: unpack requires a buffer of 8 bytes\n",
+ "count": 16,
+ "example_seeds": [
+  1017,
+  1144,
+  1206,
+  1284,
+  1611,
+  1717,
+  1766,
+  2035,
+  2039,
+  2054
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/08-validator-crash_error_validate_pack.py_30 1017",
+ "archived": false
+}

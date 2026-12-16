@@ -1,0 +1,41 @@
+{
+ "kind": "xcheck:strict-ok-but-loader-drops:Invalid scene name in pack.json: '_', skipped.",
+ "seed": 1044,
+ "mutations": [
+  "m_scene_name",
+  "m_gate_graph",
+  "m_coord"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "validate_pack.py --strict accepts, PackLoader drops content: Invalid scene name in pack.json: '', skipped.",
+ "trace": null,
+ "count": 20,
+ "example_seeds": [
+  1044,
+  1046,
+  1399,
+  1404,
+  1489,
+  1601,
+  1649,
+  1656,
+  1719,
+  1722
+ ],
+ "validator": {
+  "strict_ok": true,
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "Invalid scene name in pack.json: '', skipped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/11-xcheck_strict-ok-but-loader-drops_Invalid_scene_name_in_pack.json___skipped 1044",
+ "archived": false
+}

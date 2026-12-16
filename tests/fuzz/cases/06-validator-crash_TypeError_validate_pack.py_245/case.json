@@ -1,0 +1,44 @@
+{
+ "kind": "validator-crash:TypeError@validate_pack.py:245",
+ "seed": 1007,
+ "mutations": [
+  "m_unknown_field",
+  "m_gate_graph",
+  "m_size",
+  "m_coord"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "TypeError: unhashable type: 'dict'",
+ "trace": "Traceback (most recent call last):\n  File \"/home/claude/hk-bilewater/tests/fuzz/fuzz.py\", line 83, in run_validator\n    res = validate_pack.validate(pack)\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 245, in validate\n    validate_level(pack, s, lv, res, scene_gates)\n           ^^^^^^^^^^^\nTypeError: unhashable type: 'dict'\n",
+ "count": 17,
+ "example_seeds": [
+  1007,
+  1381,
+  1519,
+  1629,
+  1638,
+  1737,
+  1932,
+  1948,
+  1993,
+  2017
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "No usable scene in the pack."
+  ],
+  "warnings": [
+   "Shadow_28: level.json is not valid JSON (Unexpected character encountered while parsing value: {. Path 'gates[0].targetScene', line 1, position 173.), scene skipped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/06-validator-crash_TypeError_validate_pack.py_245 1007",
+ "archived": false
+}

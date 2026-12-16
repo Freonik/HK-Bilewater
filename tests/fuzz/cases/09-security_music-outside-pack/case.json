@@ -1,0 +1,44 @@
+{
+ "kind": "security:music-outside-pack",
+ "seed": 1028,
+ "mutations": [
+  "m_coord",
+  "m_music",
+  "m_gate_graph",
+  "m_scene_name"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "music['boss'] = '../outside.wav' -> /home/claude/hk-bilewater/tests/fuzz/cases/09-security_music-outside-pack/pack/../outside.wav",
+ "trace": null,
+ "count": 14,
+ "example_seeds": [
+  1028,
+  1148,
+  1185,
+  1197,
+  1276,
+  1341,
+  1465,
+  1766,
+  1767,
+  2083
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [
+   "/home/claude/hk-bilewater/tests/fuzz/cases/09-security_music-outside-pack/pack/scenes/Shadow_05/level.json: cannot parse JSON: 'utf-8' codec can't decode byte 0xed in position 2072: invalid continuation byte"
+  ],
+  "warnings": []
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "Shadow_05: 3 sprite PNGs missing (first: sprites/s0.png)."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/09-security_music-outside-pack 1028",
+ "archived": false
+}

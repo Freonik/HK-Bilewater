@@ -1,0 +1,43 @@
+{
+ "kind": "oracle:wav-oversized-data-size-ffffffff",
+ "seed": 1000,
+ "mutations": [
+  "m_music",
+  "m_scenes_list",
+  "m_many_rooms_no_gates"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "data chunk size 0xFFFFFFFF over a complete file: rejected: corrupt chunk size",
+ "trace": null,
+ "count": 1966,
+ "example_seeds": [
+  1000,
+  1001,
+  1002,
+  1003,
+  1004,
+  1005,
+  1007,
+  1008,
+  1009,
+  1010
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [
+   "pack.json: no scenes"
+  ],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "pack.json lists no scenes."
+  ],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/01-oracle_wav-oversized-data-size-ffffffff 1000",
+ "archived": false
+}

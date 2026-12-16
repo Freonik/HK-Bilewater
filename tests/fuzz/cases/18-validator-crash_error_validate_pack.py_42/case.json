@@ -1,0 +1,34 @@
+{
+ "kind": "validator-crash:error@validate_pack.py:42",
+ "seed": 1132,
+ "mutations": [
+  "m_scenes_list",
+  "m_png",
+  "m_music",
+  "m_gate_graph"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "error: unpack requires a buffer of 16 bytes",
+ "trace": "Traceback (most recent call last):\n  File \"/home/claude/hk-bilewater/tests/fuzz/fuzz.py\", line 83, in run_validator\n    res = validate_pack.validate(pack)\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 220, in validate\n    res.errors.append(f\"pack.json: format {man['format']} != {P.FORMAT}\")\n           ^^^^^^^^^^^^\n  File \"/home/claude/hk-bilewater/extractor/validate_pack.py\", line 42, in _wav_info\n    tag, ch, rate, _br, _ba, bits = struct.unpack(\"<HHIIHH\", data[pos + 8:pos + 24])\n                                    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nstruct.error: unpack requires a buffer of 16 bytes\n",
+ "count": 2,
+ "example_seeds": [
+  1132,
+  2916
+ ],
+ "validator": {
+  "strict_ok": false,
+  "ok": false,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": false,
+  "errors": [
+   "pack.json lists no scenes."
+  ],
+  "warnings": []
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/18-validator-crash_error_validate_pack.py_42 1132",
+ "archived": false
+}

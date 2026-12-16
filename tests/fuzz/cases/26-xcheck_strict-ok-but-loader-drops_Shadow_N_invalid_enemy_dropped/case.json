@@ -1,0 +1,31 @@
+{
+ "kind": "xcheck:strict-ok-but-loader-drops:Shadow_N: invalid enemy dropped.",
+ "seed": 2096,
+ "mutations": [
+  "m_enemy"
+ ],
+ "minimized": true,
+ "reproduces": true,
+ "detail": "validate_pack.py --strict accepts, PackLoader drops content: Shadow_01: invalid enemy dropped.",
+ "trace": null,
+ "count": 2,
+ "example_seeds": [
+  2096,
+  2900
+ ],
+ "validator": {
+  "strict_ok": true,
+  "ok": true,
+  "errors": [],
+  "warnings": []
+ },
+ "loader": {
+  "ok": true,
+  "errors": [],
+  "warnings": [
+   "Shadow_01: invalid enemy dropped."
+  ]
+ },
+ "replay": "tests/fuzz/run.sh --replay tests/fuzz/cases/26-xcheck_strict-ok-but-loader-drops_Shadow_N_invalid_enemy_dropped 2096",
+ "archived": false
+}
