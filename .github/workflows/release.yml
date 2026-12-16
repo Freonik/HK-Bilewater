@@ -1,0 +1,48 @@
+# Publishes a GitHub Release for every releases/<version>.md + releases/Bilewater-<version>.zip pair
+# that is pushed to main (or on manual run). The zip contains only our own code, the compiled mod DLL
+# and a synthetic test pack - never extracted Silksong assets.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["releases/*.md", "releases/*.zip", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create missing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for notes in releases/v*.md; do
+            ver="$(basename "$notes" .md)"
+            zip="releases/Bilewater-${ver}.zip"
+            if [ ! -f "$zip" ]; then
+              echo "::warning::$zip missing, skipping $ver"
+              continue
+            fi
+            if gh release view "$ver" >/dev/null 2>&1; then
+              echo "$ver already released, skipping"
+              continue
+            fi
+            # sanity check: the zip must contain the mod DLL and must not contain an extracted Silksong pack
+            unzip -l "$zip" | grep -q "Bilewater/Bilewater.dll"
+            if unzip -p "$zip" Bilewater/pack/pack.json | grep -q '"generator": *"bw_extract"'; then
+              echo "::error::$zip contains extracted Silksong data - refusing to publish"; exit 1
+            fi
+            gh release create "$ver" "$zip" \
+              --target "$GITHUB_SHA" \
+              --title "Bilewater ${ver}" \
+              --notes-file "$notes" \
+              --prerelease
+          done
