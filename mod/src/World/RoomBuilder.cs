@@ -60,6 +60,8 @@ namespace Bilewater.World
             GameObject root = new GameObject("Bilewater Room " + lvl.Name);
             room.Root = root.transform;
             Current = room;
+            // Map: the room is visited as soon as it is built (also when the hero dies in it right away).
+            try { BilewaterMod.LS.MarkVisited(info.Name); } catch (Exception e) { Log.Warn("visitedRooms: " + e.Message); }
 
             GameObject sprites = Child(root, "Sprites");
             GameObject geometry = Child(root, "Geometry");
@@ -205,19 +207,7 @@ namespace Bilewater.World
         /// of sprites/colliders ("RestBench", but not the collapsing "Fake Bench" of Shadow_15).</summary>
         private static void FindSprings(Room room)
         {
-            HashSet<string> seen = new HashSet<string>();
-            foreach (SpriteData s in room.Level.Sprites)
-            {
-                string key = Benches.Key(s.Path);
-                if (key != null && seen.Add(key)) room.Springs.Add(new Vector2(s.X, s.Y));
-            }
-            foreach (ColliderData c in room.Level.Colliders)
-            {
-                string key = Benches.Key(c.Path);
-                if (key == null || !seen.Add(key)) continue;
-                float[] b = Geometry.Bounds(c.Points);
-                if (b != null) room.Springs.Add(new Vector2((b[0] + b[2]) * 0.5f, (b[1] + b[3]) * 0.5f));
-            }
+            foreach (float[] p in Benches.FindSprings(room.Level)) room.Springs.Add(new Vector2(p[0], p[1]));
         }
     }
 }

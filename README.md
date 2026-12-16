@@ -28,6 +28,21 @@ z *Hollow Knight: Silksong*: místnosti, hudbu, červí vodu, nepřátele, arén
 | Nepřátelé | Stilkin, Stilkin Trapper, Swamp Squit, Miremite, Bloatroach, Slubberlug, Mothleaf Lagnia, Muckroach – chování podle Silksongu (viz `docs/ENEMIES.md`). |
 | Groal | Aréna `Shadow_18`: 5 vln, falešný konec, Groal (650 HP, 2. fáze od 60 %): plivání, nasátí a polknutí (vymačkáš se 4 stisky, zevnitř můžeš sekat), ponoření s přivoláním / ostnatou koulí, stagger, ve 2. fázi ohnivé koule. Odměna **+1 charm notch**. Viz `docs/BOSS.md`. |
 
+## Mapa
+
+V místnostech Bilewater ukáže rychlá mapa (podržení tlačítka mapy) **vlastní mapu Bilewater** místo mapy Waterways:
+nadpis „Bilewater“, jen už navštívené místnosti (uložené v savu), aktuální místnost zvýrazněná, živá značka rytíře
+a značky: východ do Waterways (zelený oblouk), pramen (modrý kosočtverec), Groal (červený kruh, po porážce přeškrtnutý).
+Rozložení místností se počítá z propojení bran (Silksong nemá společné souřadnice), takže nemusí přesně sedět
+s mapou Silksongu; místnosti nepropojené se vstupem jsou v samostatné řadě dole.
+
+- Rytíř vytáhne mapu jako normálně (potřebuješ předmět mapy, `hasMap`); bez něj se mapa Bilewater ukáže i tak
+  po podržení tlačítka, když stojíš na zemi.
+- Mapa zmizí po puštění tlačítka, zásahu, smrti, pauze nebo přechodu do jiné místnosti.
+- Mapa v inventáři zůstává vanilková (Bilewater v ní není); kompas se v Bilewater nezobrazuje na špatném místě
+  a značka stínu ukazuje na Waterways, kde stín opravdu je.
+- Mimo Bilewater se nic nemění. Podrobnosti a důkazy: `docs/MAP.md`.
+
 ## Nastavení
 
 `%USERPROFILE%\AppData\LocalLow\Team Cherry\Hollow Knight\BilewaterMod.GlobalSettings.json` (vznikne po prvním spuštění):
@@ -43,7 +58,7 @@ z *Hollow Knight: Silksong*: místnosti, hudbu, červí vodu, nepřátele, arén
 ## Stav a známá rizika – čti prosím
 
 Kód se kompiluje proti skutečným DLL HK 1.5.78 + API v77 bez chyb a varování, prošel automatickými testy
-(133 testů core, 88 testů extraktoru) a dvěma nezávislými review. **Ve hře ale zatím nebyl spuštěn** – nikdo z nás
+(235 testů core, 88 testů extraktoru) a dvěma nezávislými review. **Ve hře ale zatím nebyl spuštěn** – nikdo z nás
 nemá v tomhle prostředí HK ani Silksong. Nejpravděpodobnější místa, kde se něco ukáže až při hraní:
 
 - Extraktor na skutečných souborech Silksongu (Unity 6) – testován jen na veřejných Unity souborech. Pošli `pack\extract_log.txt`.

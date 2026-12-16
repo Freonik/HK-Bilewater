@@ -41,6 +41,9 @@ public static class CoreTests
         GeometryTests();
         WavTests(packDir);
         SettingsTests();
+        MapLayoutTests(packDir, args.Length > 1 ? args[1] : null);
+        MapArtTests();
+        MapSaveTests();
         Console.WriteLine(failures == 0 ? "ALL " + checks + " CHECKS PASSED" : failures + " of " + checks + " CHECKS FAILED");
         return failures == 0 ? 0 : 1;
     }
@@ -309,5 +312,223 @@ public static class CoreTests
         sd.killedEnemies.Add("BW_Shadow_01|a");
         SaveData sd2 = JsonConvert.DeserializeObject<SaveData>(JsonConvert.SerializeObject(sd));
         Check(sd2.killedEnemies.Count == 1 && sd2.killedEnemies.Contains("BW_Shadow_01|a"), "SaveData HashSet round trip");
+    }
+    // ============================================================================================
+    // Map (MapLayout, MapMarkers, MapArt, SaveData.visitedRooms)
+    // ============================================================================================
+
+    private static bool Near(float a, float b) { return Math.Abs(a - b) < 1e-3f; }
+
+    private static void NoOverlap(MapLayout m, string what)
+    {
+        for (int i = 0; i < m.Rooms.Count; i++)
+            for (int j = i + 1; j < m.Rooms.Count; j++)
+                Check(!MapLayout.Overlaps(m.Rooms[i], m.Rooms[j]), what + ": " + m.Rooms[i].Name + " overlaps " + m.Rooms[j].Name);
+    }
+
+    private static LevelData Room(string name, float w, float h)
+    {
+        return new LevelData { Name = name, Width = w, Height = h };
+    }
+
+    private static void Gate(LevelData l, string name, float x, float y, string target, string entry)
+    {
+        l.Gates.Add(new GateData { Name = name, X = x, Y = y, TargetScene = target, EntryPoint = entry });
+    }
+
+    private static void MapLayoutTests(string samplePack, string generatedPack)
+    {
+        // ---- sample pack: Shadow_01 (padded to 29.2 wide, right1 at x 19.5) -> Shadow_02 left1 ----
+        LoadedPack p = PackLoader.Load(samplePack);
+        MapLayout m = MapLayout.Build(p.Levels, "Shadow_01");
+        Eq(2, m.Rooms.Count, "sample: rooms laid out");
+        MapRoom a = m.Get("Shadow_01"), b = m.Get("Shadow_02");
+        Check(a != null && b != null, "sample: both rooms");
+        if (a != null && b != null)
+        {
+            Check(Near(a.X, 0f) && Near(a.Y, 0f), "sample: entry at origin");
+            // 0 + 19.5 + 2 - 0.5 = 21 would overlap the padded 29.2 wide room -> pushed right to 29.2 + 2.
+            Check(Near(b.X, 31.2f) && Near(b.Y, 0f), "sample: Shadow_02 right of Shadow_01 after nudge (" + b.X + "," + b.Y + ")");
+            Check(a.Reachable && b.Reachable, "sample: both reachable");
+            Check(Any(m.Problems, "Shadow_02 overlapped Shadow_01"), "sample: overlap logged");
+        }
+        NoOverlap(m, "sample");
+        Eq("Shadow_01", m.Entry, "sample: entry");
+
+        // Markers of the sample plan: exit = Shadow_01/left1, boss + spring in Shadow_02.
+        WorldPlan plan = WorldPlan.Build(p.Levels, "", "", "Waterways_01", WaterwaysEntrance_DoorName);
+        List<MapMarker> mk = MapMarkers.Collect(plan);
+        Check(mk.Exists(x => x.Kind == MapMarkerKind.Exit && x.Scene == "Shadow_01" && Near(x.X, 0.5f) && Near(x.Y, 4f)), "marker: exit at the entry gate");
+        Check(mk.Exists(x => x.Kind == MapMarkerKind.Boss && x.Scene == "Shadow_02" && Near(x.X, 30f) && Near(x.Y, 10f)), "marker: boss");
+        Eq(1, mk.FindAll(x => x.Kind == MapMarkerKind.Spring).Count, "marker: one spring (bench sprite)");
+        Eq(0, MapMarkers.Collect(null).Count, "markers of a null plan");
+        Eq(1, Benches.FindSprings(p.ByName["Shadow_02"]).Count, "FindSprings");
+        Eq(0, Benches.FindSprings(null).Count, "FindSprings(null)");
+
+        // ---- generated pack (extractor/make_test_pack.py): chain Shadow_01 -> Shadow_02 -> Shadow_18 ----
+        if (generatedPack != null)
+        {
+            LoadedPack g = PackLoader.Load(generatedPack);
+            Check(g.Ok, "generated pack loads");
+            m = MapLayout.Build(g.Levels, "Shadow_01");
+            Eq(3, m.Rooms.Count, "generated: rooms");
+            MapRoom r1 = m.Get("Shadow_01"), r2 = m.Get("Shadow_02"), r18 = m.Get("Shadow_18");
+            if (r1 != null && r2 != null && r18 != null)
+            {
+                // right1 (47.5, 5) -> left1 (0.5, 6.5): x = 47.5 + 2 - 0.5 = 49, y = 5 - 6.5 = -1.5
+                Check(Near(r2.X, 49f) && Near(r2.Y, -1.5f), "generated: Shadow_02 (" + r2.X + "," + r2.Y + ")");
+                // right1 (63.5, 6.5) -> left1 (0.5, 6.5): x = 49 + 63.5 + 2 - 0.5 = 114
+                Check(Near(r18.X, 114f) && Near(r18.Y, -1.5f), "generated: Shadow_18 (" + r18.X + "," + r18.Y + ")");
+                Check(r1.Reachable && r2.Reachable && r18.Reachable, "generated: all reachable");
+            }
+            Eq(0, m.Problems.Count, "generated: consistent layout, no notes (" + string.Join(" | ", m.Problems.ToArray()) + ")");
+            NoOverlap(m, "generated");
+            WorldPlan gp = WorldPlan.Build(g.Levels, "", "", "Waterways_01", WaterwaysEntrance_DoorName);
+            List<MapMarker> gm = MapMarkers.Collect(gp);
+            Check(gm.Exists(x => x.Kind == MapMarkerKind.Boss && x.Scene == "Shadow_18"), "generated: boss marker in Shadow_18");
+            Check(gm.Exists(x => x.Kind == MapMarkerKind.Exit && x.Scene == "Shadow_01"), "generated: exit marker in Shadow_01");
+        }
+        else Check(false, "generated pack path missing (run tests/core/run.sh)");
+
+        // ---- null / empty / one room ----
+        Eq(0, MapLayout.Build(null, null).Rooms.Count, "null levels");
+        Eq(0, MapLayout.Build(new List<LevelData>(), "x").Rooms.Count, "no levels");
+        Eq(0, MapLayout.Build(new List<LevelData> { null, new LevelData() }, null).Rooms.Count, "null level / no name skipped");
+        LevelData solo = Room("Solo", 40, 20);
+        Gate(solo, "left1", 0.5f, 3f, "Aqueduct_04", "right1");   // external
+        Gate(solo, "right1", 39.5f, 3f, "Solo", "left1");          // to itself
+        solo.Gates.Add(null);
+        m = MapLayout.Build(new List<LevelData> { solo }, "");
+        Eq(1, m.Rooms.Count, "one room");
+        Check(m.Rooms[0].Reachable && Near(m.Rooms[0].X, 0f), "one room at origin");
+        Eq(0, m.Problems.Count, "one room, external/self gates: no notes");
+        float[] bb = m.Bounds(null);
+        Check(bb != null && Near(bb[2], 40f) && Near(bb[3], 20f), "bounds of one room");
+        Check(m.Bounds(new HashSet<string>()) == null, "bounds of an empty visited set");
+        Eq("Solo", m.Entry, "entry fallback to the first room");
+
+        // ---- consistent cycle (square of four 40x20 rooms) ----
+        LevelData A = Room("A", 40, 20), B = Room("B", 40, 20), C = Room("C", 40, 20), D = Room("D", 40, 20);
+        Gate(A, "right1", 39.5f, 10f, "B", "left1");   Gate(B, "left1", 0.5f, 10f, "A", "right1");
+        Gate(B, "bot1", 20f, 0.5f, "C", "top1");       Gate(C, "top1", 20f, 19.5f, "B", "bot1");
+        Gate(C, "left1", 0.5f, 10f, "D", "right1");    Gate(D, "right1", 39.5f, 10f, "C", "left1");
+        Gate(D, "top1", 20f, 19.5f, "A", "bot1");      Gate(A, "bot1", 20f, 0.5f, "D", "top1");
+        List<LevelData> sq = new List<LevelData> { A, B, C, D };
+        m = MapLayout.Build(sq, "A");
+        MapRoom ma = m.Get("A"), mb = m.Get("B"), mc = m.Get("C"), md = m.Get("D");
+        Check(Near(ma.X, 0f) && Near(mb.X, 41f) && Near(mb.Y, 0f), "cycle: B right of A (" + mb.X + "," + mb.Y + ")");
+        Check(Near(md.X, 0f) && Near(md.Y, -21f), "cycle: D below A (" + md.X + "," + md.Y + ")");
+        Check(Near(mc.X, 41f) && Near(mc.Y, -21f), "cycle: C below B (" + mc.X + "," + mc.Y + ")");
+        Eq(0, m.Problems.Count, "cycle closes: no notes (" + string.Join(" | ", m.Problems.ToArray()) + ")");
+        NoOverlap(m, "cycle");
+        MapLayout m2 = MapLayout.Build(sq, "A");
+        bool same = true;
+        for (int i = 0; i < m.Rooms.Count; i++) same &= m.Rooms[i].X == m2.Rooms[i].X && m.Rooms[i].Y == m2.Rooms[i].Y && m.Rooms[i].Order == m2.Rooms[i].Order;
+        Check(same, "layout is deterministic");
+
+        // ---- inconsistent loop: D's top gate is far off -> reported, nothing moves, no overlap ----
+        D.Gates[1].X = 5f; A.Gates[1].X = 35f;
+        m = MapLayout.Build(sq, "A");
+        Check(Any(m.Problems, "does not line up"), "inconsistent loop reported");
+        NoOverlap(m, "inconsistent loop");
+        D.Gates[1].X = 20f; A.Gates[1].X = 20f;
+
+        // ---- one-way link: only B has a gate to A (A's left1 leads outside) ----
+        LevelData A1 = Room("A1", 40, 20), B1 = Room("B1", 40, 20);
+        Gate(A1, "left1", 0.5f, 5f, "Aqueduct_04", "right1");
+        Gate(B1, "right1", 39.5f, 5f, "A1", "left1");
+        m = MapLayout.Build(new List<LevelData> { A1, B1 }, "A1");
+        MapRoom mb1 = m.Get("B1");
+        // reverse placement: x = 0 + 0.5 - 2 - 39.5 = -41
+        Check(mb1.Reachable && Near(mb1.X, -41f) && Near(mb1.Y, 0f), "one-way: B1 left of A1 (" + mb1.X + "," + mb1.Y + ")");
+        NoOverlap(m, "one-way");
+        // One-way link without a matching gate: B2 -> A2 with an unknown entry point and no gate back.
+        LevelData A2 = Room("A2", 40, 20), B2 = Room("B2", 30, 20);
+        Gate(B2, "top1", 15f, 19.5f, "A2", "nope");
+        m = MapLayout.Build(new List<LevelData> { A2, B2 }, "A2");
+        MapRoom mb2 = m.Get("B2");
+        Check(mb2.Reachable && mb2.MaxY < 0f, "one-way, no match: B2 below A2 (" + mb2.X + "," + mb2.Y + ")");
+        NoOverlap(m, "one-way no match");
+
+        // ---- overlap resolution: two right gates of A3 lead to rooms that would land on the same spot ----
+        LevelData A3 = Room("A3", 40, 40), B3 = Room("B3", 40, 40), C3 = Room("C3", 40, 40), E3 = Room("E3", 40, 40);
+        Gate(A3, "right1", 39.5f, 5f, "B3", "left1");  Gate(B3, "left1", 0.5f, 5f, "A3", "right1");
+        Gate(A3, "right2", 39.5f, 30f, "C3", "left1"); Gate(C3, "left1", 0.5f, 5f, "A3", "right2");
+        Gate(A3, "door1", 20f, 3f, "E3", "door1");     Gate(E3, "door1", 20f, 3f, "A3", "door1");
+        m = MapLayout.Build(new List<LevelData> { A3, B3, C3, E3 }, "A3");
+        NoOverlap(m, "overlap resolution");
+        Check(Any(m.Problems, "C3 overlapped B3"), "overlap logged");
+        Check(m.Get("C3").X >= m.Get("B3").MaxX, "C3 pushed right past B3");
+        Check(m.Get("E3").X >= m.Get("A3").MaxX, "door neighbour to the right");
+
+        // ---- unreachable components go to a separate row below ----
+        LevelData A4 = Room("A4", 40, 20), I4 = Room("I4", 30, 20), J4 = Room("J4", 30, 20), K4 = Room("K4", 30, 20);
+        Gate(J4, "right1", 29.5f, 4f, "K4", "left1"); Gate(K4, "left1", 0.5f, 4f, "J4", "right1");
+        Gate(I4, "left1", 0.5f, 4f, "Shadow_99", "right1"); // sealed / external
+        m = MapLayout.Build(new List<LevelData> { A4, I4, J4, K4 }, "A4");
+        MapRoom mi = m.Get("I4"), mj = m.Get("J4"), mk4 = m.Get("K4"), ma4 = m.Get("A4");
+        Check(ma4.Reachable && !mi.Reachable && !mj.Reachable && !mk4.Reachable, "unreachable flags");
+        Check(mi.MaxY <= ma4.Y - MapLayout.RowGap + 1e-3f && mj.MaxY <= ma4.Y - MapLayout.RowGap + 1e-3f, "separate row below the main map");
+        Check(Near(mk4.X, mj.X + 31f) && Near(mk4.Y, mj.Y), "component keeps its own gate layout");
+        Check(mi.Component != mj.Component && mj.Component == mk4.Component && ma4.Component == 0, "components");
+        Check(Any(m.Problems, "not connected"), "unreachable rooms reported");
+        NoOverlap(m, "unreachable row");
+
+        // ---- unknown entry -> first room + note ----
+        m = MapLayout.Build(new List<LevelData> { A4, I4 }, "Nope");
+        Eq("A4", m.Entry, "unknown entry -> first room");
+        Check(Any(m.Problems, "entry room 'Nope'"), "unknown entry reported");
+    }
+
+    private static void MapArtTests()
+    {
+        LevelData l = Room("Art", 20, 10);
+        l.Colliders.Add(new ColliderData { Shape = "poly", Role = ColliderRole.Terrain, Points = new List<float[]> { new[] { 0f, 0f }, new[] { 20f, 0f }, new[] { 20f, 3f }, new[] { 0f, 3f } } });
+        l.Colliders.Add(new ColliderData { Shape = "poly", Role = ColliderRole.Water, Trigger = true, Points = new List<float[]> { new[] { 2f, 3f }, new[] { 8f, 3f }, new[] { 8f, 5f }, new[] { 2f, 5f } } });
+        l.Colliders.Add(new ColliderData { Shape = "poly", Role = ColliderRole.MaggotWater, Trigger = true, Points = new List<float[]> { new[] { 12f, 3f }, new[] { 18f, 3f }, new[] { 18f, 5f }, new[] { 12f, 5f } } });
+        l.Colliders.Add(new ColliderData { Shape = "edge", Role = ColliderRole.Terrain, Points = new List<float[]> { new[] { 0f, 8f }, new[] { 20f, 8f } } });
+        l.Colliders.Add(new ColliderData { Shape = "poly", Role = ColliderRole.Terrain, Points = null });
+        MapImage img = MapArt.Render(l);
+        Eq(40, img.Width, "art width (2 px/unit)");
+        Eq(20, img.Height, "art height");
+        Eq(40 * 20 * 4, img.Rgba.Length, "art buffer size");
+        byte r, g, b, a;
+        img.Get(20, 2, out r, out g, out b, out a);
+        Check(r == MapArt.Solid[0] && a == 255, "terrain filled (row 0 = bottom)");
+        img.Get(20, 13, out r, out g, out b, out a);
+        Check(r == MapArt.Interior[0] && g == MapArt.Interior[1] && a == MapArt.Interior[3], "air = interior colour");
+        img.Get(10, 9, out r, out g, out b, out a);
+        Check(b > r && b > MapArt.Interior[2], "water tinted blue");
+        img.Get(30, 9, out r, out g, out b, out a);
+        Check(g > b && r > MapArt.Interior[0], "maggot water tinted green");
+        img.Get(20, 16, out r, out g, out b, out a);
+        Check(r == MapArt.Edge[0], "edge collider drawn");
+        img.Get(0, 10, out r, out g, out b, out a);
+        Check(r == MapArt.Border[0], "room border");
+        MapImage big = MapArt.Render(Room("Big", 2000f, 100f));
+        Check(big.Width <= MapArt.MaxDim && big.Height >= 4, "huge room clamped (" + big.Width + "x" + big.Height + ")");
+        MapImage nul = MapArt.Render(null);
+        Check(nul.Width > 0 && nul.Rgba.Length == nul.Width * nul.Height * 4, "null level renders a placeholder");
+        LevelData far = Room("Far", 30, 20);
+        far.Colliders.Add(new ColliderData { Shape = "poly", Role = ColliderRole.Terrain, Points = new List<float[]> { new[] { -1e6f, -1e6f }, new[] { 1e6f, -1e6f }, new[] { 0f, 1e6f } } });
+        far.Colliders.Add(new ColliderData { Shape = "edge", Role = ColliderRole.Spikes, Points = new List<float[]> { new[] { float.NaN, 0f }, new[] { 1f, 1f } } });
+        Check(MapArt.Render(far).Width == 60, "out-of-room and NaN geometry tolerated");
+    }
+
+    private static void MapSaveTests()
+    {
+        SaveData old = JsonConvert.DeserializeObject<SaveData>("{\"visitedTitle\": true, \"killedEnemies\": [\"x\"], \"groalDefeated\": true}");
+        Check(old.visitedRooms != null && old.visitedRooms.Count == 0, "old save without visitedRooms -> empty set");
+        SaveData nul = JsonConvert.DeserializeObject<SaveData>("{\"visitedRooms\": null, \"killedEnemies\": null}");
+        Check(!nul.IsVisited("BW_Shadow_01"), "IsVisited on a null set");
+        nul.MarkVisited("BW_Shadow_01");
+        Check(nul.IsVisited("BW_Shadow_01"), "MarkVisited on a null set");
+        nul.Repair();
+        Check(nul.killedEnemies != null && nul.visitedRooms != null, "Repair");
+        nul.MarkVisited(null); nul.MarkVisited("");
+        Eq(1, nul.visitedRooms.Count, "null/empty names ignored");
+        SaveData back = JsonConvert.DeserializeObject<SaveData>(JsonConvert.SerializeObject(nul));
+        Check(back.IsVisited("BW_Shadow_01") && back.visitedRooms.Count == 1, "visitedRooms round trip");
+        Check(!JsonConvert.SerializeObject(nul).Contains("Repair"), "helpers are not serialised");
     }
 }

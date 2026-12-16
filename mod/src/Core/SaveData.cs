@@ -1,6 +1,8 @@
 // Per-save data (ILocalSettings): stored by the API in user{slot}.modded.json.
 // Reset in On.GameManager.LoadGame (prefix) and ModHooks.NewGameHook, because the API does not call
 // OnLoadLocal for saves that have no Bilewater entry yet.
+// Backward compatible: fields added later are missing from old saves (Json.NET keeps the initializer) or may be
+// null ("visitedRooms": null); BilewaterMod.OnLoadLocal and the helpers below repair that.
 using System.Collections.Generic;
 
 namespace Bilewater.Core
@@ -15,5 +17,26 @@ namespace Bilewater.Core
         public bool gauntletDone;
         public bool groalDefeated;
         public bool rewardTaken;
+        /// <summary>HK scene names ("BW_Shadow_01") of the Bilewater rooms entered in this save (map); missing in older saves.</summary>
+        public HashSet<string> visitedRooms = new HashSet<string>();
+
+        /// <summary>Replaces null collections (old or hand-edited saves). Idempotent.</summary>
+        public void Repair()
+        {
+            if (killedEnemies == null) killedEnemies = new HashSet<string>();
+            if (visitedRooms == null) visitedRooms = new HashSet<string>();
+        }
+
+        public void MarkVisited(string hkScene)
+        {
+            if (string.IsNullOrEmpty(hkScene)) return;
+            if (visitedRooms == null) visitedRooms = new HashSet<string>();
+            visitedRooms.Add(hkScene);
+        }
+
+        public bool IsVisited(string hkScene)
+        {
+            return hkScene != null && visitedRooms != null && visitedRooms.Contains(hkScene);
+        }
     }
 }

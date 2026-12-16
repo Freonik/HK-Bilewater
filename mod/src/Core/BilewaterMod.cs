@@ -35,7 +35,7 @@ namespace Bilewater.Core
         public override string GetVersion() { return Version; }
 
         // ---- settings ----
-        public void OnLoadLocal(SaveData s) { LS = s ?? new SaveData(); if (LS.killedEnemies == null) LS.killedEnemies = new HashSet<string>(); }
+        public void OnLoadLocal(SaveData s) { LS = s ?? new SaveData(); LS.Repair(); }
         public SaveData OnSaveLocal() { return LS; }
         public void OnLoadGlobal(GlobalSettings s) { GS = s ?? new GlobalSettings(); Sanitize(GS); }
         public GlobalSettings OnSaveGlobal() { return GS; }
@@ -151,6 +151,8 @@ namespace Bilewater.Core
                 CustomSceneLoader.Install();
 
                 WorldEvents.Install();
+                try { MapView.Install(); }
+                catch (Exception e) { BwLog.Error("Map could not be installed (the vanilla map is unaffected)", e); }
 
                 WaterwaysEntrance.TargetScene = Plan.EntryHkScene;
                 WaterwaysEntrance.TargetEntry = Plan.EntryGateObject;

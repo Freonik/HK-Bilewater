@@ -77,6 +77,8 @@ namespace Bilewater.World
 
         private static void OnActiveSceneChanged(Scene from, Scene to)
         {
+            try { MapView.HideNow(); }
+            catch (Exception e) { Log.Error("activeSceneChanged (map)", e); }
             try
             {
                 RoomBuilder.Room r = RoomBuilder.Current;
@@ -115,6 +117,8 @@ namespace Bilewater.World
 
         private static void OnBeforePlayerDead()
         {
+            try { MapView.HideNow(); }
+            catch (Exception e) { Log.Error("BeforePlayerDeadHook (map)", e); }
             try
             {
                 MaggotWater.Clear("death");

@@ -341,5 +341,31 @@ namespace Bilewater.World
             if (key.IndexOf("Fake", StringComparison.OrdinalIgnoreCase) >= 0) return null;
             return key;
         }
+
+        /// <summary>Spring (bench) positions {x, y} of a level: one per bench hierarchy path, from the sprite position or
+        /// the centre of the collider bounds (shared by RoomBuilder and the map).</summary>
+        public static List<float[]> FindSprings(LevelData lvl)
+        {
+            List<float[]> list = new List<float[]>();
+            if (lvl == null) return list;
+            HashSet<string> seen = new HashSet<string>();
+            if (lvl.Sprites != null)
+                foreach (SpriteData s in lvl.Sprites)
+                {
+                    if (s == null) continue;
+                    string key = Key(s.Path);
+                    if (key != null && seen.Add(key)) list.Add(new float[] { s.X, s.Y });
+                }
+            if (lvl.Colliders != null)
+                foreach (ColliderData c in lvl.Colliders)
+                {
+                    if (c == null) continue;
+                    string key = Key(c.Path);
+                    if (key == null || !seen.Add(key)) continue;
+                    float[] b = Geometry.Bounds(c.Points);
+                    if (b != null) list.Add(new float[] { (b[0] + b[2]) * 0.5f, (b[1] + b[3]) * 0.5f });
+                }
+            return list;
+        }
     }
 }
