@@ -706,6 +706,14 @@ class LevelBuilder:
         shift_level(colliders, gates, enemies, boss, sprites, ox, oy)
         level = {"name": self.scene, "width": r4(w), "height": r4(h), "music": None, "sprites": sprites,
                  "colliders": colliders, "gates": gates, "enemies": enemies, "boss": boss}
+        # EXTENSION HOOK (owned by bwx/traps.py): optional "traps" list, already in shifted room coordinates.
+        try:
+            from . import traps as _traps
+            level["traps"] = _traps.extract_traps(self, ox, oy)
+        except ImportError:
+            pass
+        except Exception as e:  # never lose a room because of an optional feature
+            self.stats["traps_error"] = repr(e)
         self.stats["bounds"] = src
         self.stats["shift"] = (r4(-ox), r4(-oy))
         return level

@@ -7,7 +7,7 @@ using Newtonsoft.Json;
 namespace Bilewater.Pack
 {
     /// <summary>pack.json at the root of the level pack folder.</summary>
-    public class PackManifest
+    public partial class PackManifest
     {
         [JsonProperty("format")] public int Format;                 // must equal PackFormat.Current
         [JsonProperty("source")] public string Source;              // free text, e.g. "Hollow Knight Silksong 6000.0.50f1"
@@ -23,7 +23,7 @@ namespace Bilewater.Pack
 
     /// <summary>scenes/&lt;Scene&gt;/level.json. All coordinates are WORLD units with the room normalised so that
     /// the playable bounds are [0,Width] x [0,Height].</summary>
-    public class LevelData
+    public partial class LevelData
     {
         [JsonProperty("name")] public string Name;                  // Silksong scene name ("Shadow_01")
         [JsonProperty("width")] public float Width;
@@ -36,7 +36,7 @@ namespace Bilewater.Pack
         [JsonProperty("boss")] public EnemySpawn Boss;              // null when the room has no boss
     }
 
-    public class SpriteData
+    public partial class SpriteData
     {
         [JsonProperty("png")] public string Png;                    // path relative to the level.json folder
         [JsonProperty("path")] public string Path;                  // original hierarchy path (debug only)
@@ -67,7 +67,7 @@ namespace Bilewater.Pack
         public const string Other = "other";           // ignored by the mod
     }
 
-    public class ColliderData
+    public partial class ColliderData
     {
         [JsonProperty("shape")] public string Shape;                // "poly" (closed) or "edge" (open polyline)
         [JsonProperty("points")] public List<float[]> Points = new List<float[]>(); // world-space [x,y]
@@ -77,7 +77,7 @@ namespace Bilewater.Pack
         [JsonProperty("path")] public string Path;                  // original hierarchy path (debug only)
     }
 
-    public class GateData
+    public partial class GateData
     {
         [JsonProperty("name")] public string Name;                  // "left1", "right2", "top1", "bot1", "door1"...
         [JsonProperty("x")] public float X;                         // centre of the trigger box
@@ -91,7 +91,7 @@ namespace Bilewater.Pack
         [JsonProperty("respawnFacingRight")] public bool RespawnFacingRight = true;
     }
 
-    public class EnemySpawn
+    public partial class EnemySpawn
     {
         [JsonProperty("type")] public string Type;                  // Silksong internal enemy name, e.g. "Swamp Muckman"
         [JsonProperty("path")] public string Path;                  // hierarchy path; used as persistence id
@@ -102,20 +102,20 @@ namespace Bilewater.Pack
     }
 
     /// <summary>actors/&lt;Actor&gt;/actor.json: frames of one enemy/boss, from tk2d animations.</summary>
-    public class ActorData
+    public partial class ActorData
     {
         [JsonProperty("name")] public string Name;
         [JsonProperty("clips")] public Dictionary<string, ClipData> Clips = new Dictionary<string, ClipData>();
     }
 
-    public class ClipData
+    public partial class ClipData
     {
         [JsonProperty("fps")] public float Fps = 12f;
         [JsonProperty("loop")] public bool Loop = true;
         [JsonProperty("frames")] public List<FrameData> Frames = new List<FrameData>();
     }
 
-    public class FrameData
+    public partial class FrameData
     {
         [JsonProperty("png")] public string Png;                    // relative to the actor folder
         [JsonProperty("ppu")] public float Ppu = 64f;

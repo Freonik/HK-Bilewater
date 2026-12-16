@@ -20,7 +20,7 @@ CS_TYPES = {"int": {"int"}, "float": {"float"}, "bool": {"bool"}, "string": {"st
 def parse_packmodel():
     src = open(PACKMODEL, encoding="utf-8").read()
     classes = {}
-    for m in re.finditer(r"public class (\w+)\s*\{(.*?)\n    \}", src, re.S):
+    for m in re.finditer(r"public (?:partial )?class (\w+)\s*\{(.*?)\n    \}", src, re.S):
         fields = {}
         for f in re.finditer(r'\[JsonProperty\("(\w+)"\)\]\s*public\s+([\w<>\[\], ]+?)\s+\w+\s*[;=]', m.group(2)):
             fields[f.group(1)] = f.group(2).strip()
