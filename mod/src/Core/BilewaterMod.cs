@@ -143,6 +143,12 @@ namespace Bilewater.Core
                 catch (Exception e) { BwLog.Error("EnemyCatalog.RegisterAll", e); }
                 try { Bilewater.Boss.BossCatalog.RegisterAll(); }
                 catch (Exception e) { BwLog.Error("BossCatalog.RegisterAll", e); }
+                try { Bilewater.Boss.PhantomCatalog.RegisterAll(); }
+                catch (Exception e) { BwLog.Error("PhantomCatalog.RegisterAll", e); }
+                try { Bilewater.World.TrapSystem.Register(); }
+                catch (Exception e) { BwLog.Error("TrapSystem.Register", e); }
+                try { Bilewater.World.DebugTools.Register(); }
+                catch (Exception e) { BwLog.Error("DebugTools.Register", e); }
 
                 CustomSceneLoader.SceneManagerDonor = Get(preloads, Ww, "_SceneManager") ?? Get(preloads, Tut, "_SceneManager");
                 CustomSceneLoader.ManagersDonor = Get(preloads, Tut, "_Managers");

@@ -20,5 +20,7 @@ namespace Bilewater.Core
         /// <summary>Use the Silksong sorting layer of each sprite when HK has a layer of the same name (experimental).</summary>
         public bool UseSortingLayers = false;
         public bool DebugLog = false;
+        /// <summary>In-game debug overlay + room warp (see World/DebugTools.cs).</summary>
+        public bool DebugTools = false;
     }
 }
