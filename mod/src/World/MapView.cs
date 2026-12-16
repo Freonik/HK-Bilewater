@@ -284,6 +284,7 @@ namespace Bilewater.World
                 GameManager gm = GameManager.instance;
                 if (pd == null || h == null || gm == null || gm.isPaused) return;
                 if (pd.GetBool("hasMap")) return; // vanilla flow (Map Control) handles it
+                if (BilewaterMod.GS == null || !BilewaterMod.GS.MapWithoutMapItem) return; // menu: "Map without map item"
                 if (pd.GetBool("disablePause")) return; // same test as Map Control "Button Down Check"
                 fallbackArmed = h.CanQuickMap();
                 return;

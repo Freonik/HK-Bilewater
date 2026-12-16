@@ -81,7 +81,7 @@ def library_folders(steam_root):
         try:
             with open(p, "r", encoding="utf-8", errors="replace") as fh:
                 data = parse_vdf(fh.read())
-        except OSError:
+        except Exception:          # unreadable or malformed (Steam writes it while running): ignore this file
             continue
         root = data.get("libraryfolders") or data.get("LibraryFolders") or {}
         if not isinstance(root, dict):
@@ -150,9 +150,9 @@ def candidates_in_library(lib):
             with open(acf, "r", encoding="utf-8", errors="replace") as fh:
                 st = parse_vdf(fh.read()).get("AppState", {})
             d = st.get("installdir") if isinstance(st, dict) else None
-            if d:
+            if isinstance(d, str) and d:
                 out.append(os.path.join(sa, "common", d))
-        except OSError:
+        except Exception:
             pass
     out.append(os.path.join(sa, "common", GAME_DIR))
     return out
@@ -161,6 +161,8 @@ def candidates_in_library(lib):
 def find_data_dir(install):
     """The *_Data folder (contains globalgamemanagers) of an install folder, or None. Accepts the _Data folder
     itself and the Game Pass layout (<install>/Content)."""
+    if install and os.path.isfile(install):      # the user pointed at the .exe (or another file) of the install
+        install = os.path.dirname(os.path.abspath(install))
     if not install or not os.path.isdir(install):
         return None
     if os.path.isfile(os.path.join(install, "globalgamemanagers")):
@@ -181,15 +183,31 @@ def find_data_dir(install):
     return None
 
 
+def non_steam_candidates():
+    """Default install folders of the other PC stores (Xbox app / Game Pass, GOG), Windows only."""
+    out = []
+    if sys.platform.startswith("win"):
+        for drive in "CDEFGH":
+            out += [f"{drive}:\\XboxGames\\{GAME_DIR}", f"{drive}:\\GOG Games\\{GAME_DIR}",
+                    f"{drive}:\\Program Files (x86)\\GOG Galaxy\\Games\\{GAME_DIR}"]
+    return out
+
+
 def auto_detect(log=None):
-    """Search registry/libraryfolders/default paths. Returns the install folder or None."""
+    """Search registry/libraryfolders/default paths (then Xbox/GOG defaults). Returns the install folder or None."""
     tried = []
     roots = _registry_steam_paths() + default_steam_roots()
     seen = set()
     for root in roots:
-        if not os.path.isdir(root):
+        try:
+            if not os.path.isdir(root):
+                continue
+            libs = library_folders(root)
+        except Exception as e:            # odd registry value / unreadable vdf: try the next root
+            if log:
+                log.debug("Steam root %r skipped: %s", root, e)
             continue
-        for lib in library_folders(root):
+        for lib in libs:
             for cand in candidates_in_library(lib):
                 key = os.path.normcase(os.path.normpath(cand))
                 if key in seen:
@@ -200,6 +218,15 @@ def auto_detect(log=None):
                     if log:
                         log.info("Found Silksong: %s", cand)
                     return cand
+    for cand in non_steam_candidates():
+        tried.append(cand)
+        try:
+            if find_data_dir(cand):
+                if log:
+                    log.info("Found Silksong (not Steam): %s", cand)
+                return cand
+        except Exception:
+            continue
     if log:
         log.debug("Auto-detect tried: %s", tried)
     return None
@@ -210,14 +237,20 @@ VERSION_RE = re.compile(rb"(?:20\d\d|6\d{3})\.\d+\.\d+[abfp]\d+")
 
 def unity_version(data_dir, default=DEFAULT_UNITY):
     """Engine version string from the globalgamemanagers header (the bundles themselves say 0.0.0)."""
+    v = unity_version_found(data_dir)
+    return v if v else default
+
+
+def unity_version_found(data_dir):
+    """The version string found in globalgamemanagers, or None (then the 6000.0.50f1 default is an assumption)."""
     p = os.path.join(data_dir, "globalgamemanagers")
     try:
         with open(p, "rb") as fh:
             head = fh.read(400000)
     except OSError:
-        return default
+        return None
     m = VERSION_RE.search(head)
-    return m.group().decode("ascii") if m else default
+    return m.group().decode("ascii") if m else None
 
 
 def bundle_root(data_dir):

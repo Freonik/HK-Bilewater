@@ -26,25 +26,28 @@ namespace Bilewater.Enemies
         private const float ChaseDist = 3f, ChaseMax = 5.5f, ChaseAccel = 0.25f, ChaseAbove = 2f;
         private const float ReadyMin = 0.4f, ReadyMax = 0.75f;
         private const float GiveUpTime = 6f;
-        private const float JukeDist = 10f, JukeSpeed = 6f, JukeMin = 0.3f, JukeMax = 0.5f;
+        private const float JukeDist = 10f, JukeSpeed = 6f, JukeMin = 0.3f, JukeMax = 0.5f, JukeAccel = 0.5f, JukeAbove = 3f;
+        private const float JukeChance = 0.5f;     // Juke: SendRandomEvent [FINISHED, none] 0.5/0.5 (hk-fsms)
         private const float StabRecoil = 10f, StabRecoilDecel = 0.85f;
         private const float StabSpeed = 25f, NoseRay = 1f, BonkSpeed = 20f;
-        private const float DriftDist = 8f, DriftSpeed = 7f, DriftAbove = 3f, DriftMin = 0.5f, DriftMax = 0.75f;
+        private const float DriftDist = 8f, DriftSpeed = 7f, DriftAbove = 3f, DriftMin = 0.5f, DriftMax = 0.75f, DriftAccel = 0.35f;
+        // Detectors (scene dump, 12 placements, world units; CheckAlertRange = no line of sight):
+        private const float AlertRange = 6.18f;    // "Alert Range" circle
+        private const float AttackRange = 3.77f;   // "Attack Range" circle: Chase attacks when ready AND inside it
+        private const float UnalertRange = 15.32f; // "Unalert Range" circle: give up after 6 s outside
+        // Corpse Swamp Mosquito "Do Explosion": Fly Out 0.25 s (gravity on) + Antic 0.25 s + Slow Down 0.45 s.
+        private const float CorpseFlyOut = 0.25f, CorpseSwell = 0.7f;
         private const float GoUpVy = 5f, GoUpTime = 0.2f;
         private const float DrownSink = 3f, DrownTime = 0.5f;
         private const float RespawnDelay = 5f, RespawnHeroDist = 8f;
         private const float BattleFlyHeight = 10f, BattleFlyTime = 0.75f, BattleAltRange = 6f;
 
         // TUNE
-        private const float AlertRange = 9f;       // TUNE: "Alert Range" size unknown
-        private const float WakeRange = 6f;        // TUNE: wall-cling "Wake Range"
-        private const float UnalertRange = 16f;    // TUNE
+        private const float WakeRange = 6f;        // TUNE: wall-cling "Wake Range" (no placement in the dump has one)
         private const float StartleTime = 0.35f;   // TUNE: "Startle" anim length unknown
-        private const float JukeChance = 0.5f;     // TUNE: "or skips it at random"
         private const float StabAnticTime = 0.35f; // TUNE: Stab Antic length unknown
         private const float StabMaxTime = 0.45f;   // TUNE: stab travel time (~11 u)
         private const float RecoverTime = 0.5f;    // TUNE: "Recover" anim
-        private const float SwellTime = 0.5f;      // TUNE: death pause + swell
         private const float ExplosionRadius = 2.2f; // TUNE
         private const float WaterProbe = 1.2f;     // TUNE: Go Up when water is this far below
 
@@ -55,13 +58,15 @@ namespace Bilewater.Enemies
         private static readonly string[] ClipCling = { "Wall Cling", "Cling", "Wall", "Idle" };
         private static readonly string[] ClipSwell = { "Swell", "Burst", "Death Antic", "Death", "Die", "Idle" };
 
-        public static readonly Vector2 Size = new Vector2(1.0f, 0.8f); // TUNE
+        public static readonly Vector2 Size = new Vector2(1.21f, 1.16f); // scene dump: body box 1.213 x 1.157
         public static readonly Color PlaceholderColor = new Color(0.55f, 0.75f, 0.3f, 1f);
 
         public override bool IsBile { get { return true; } }
 
         private bool drowned;
         private float goUpUntil;
+
+        protected override float ArtPivotAboveFeet { get { return 0.61f; } } // box offset -0.03, height 1.16
 
         public static EnemyBase Create(Bilewater.Pack.EnemySpawn spawn)
         {
@@ -144,7 +149,7 @@ namespace Bilewater.Enemies
                 SetFacing(wallSide < 0f);
                 Body.velocity = Vector2.zero;
                 Anim.Play(true, ClipCling);
-                while (!WasHit && !(HeroActive && DistToHero <= WakeRange) && !CanSeeHero(AlertRange * 0.5f))
+                while (!WasHit && !HeroWithin(WakeRange) && !HeroWithin(AlertRange))
                 {
                     Body.velocity = Vector2.zero;
                     yield return null;
@@ -156,7 +161,7 @@ namespace Bilewater.Enemies
             Anim.Play(ClipFly);
             float reroll = 0f;
             Vector2 dartVel = Vector2.zero;
-            while (!WasHit && !CanSeeHero(AlertRange))
+            while (!WasHit && !HeroWithin(AlertRange))
             {
                 reroll -= Time.deltaTime;
                 if (reroll <= 0f)
@@ -196,7 +201,7 @@ namespace Bilewater.Enemies
                 float ready = Random.Range(ReadyMin, ReadyMax);
                 float t = 0f;
                 Anim.Play(ClipFly);
-                while (t < ready || !HeroActive)
+                while (t < ready || !HeroWithin(AttackRange))
                 {
                     t += Time.deltaTime;
                     if (HeroActive)
@@ -205,18 +210,18 @@ namespace Bilewater.Enemies
                         DistanceFly(ChaseDist, ChaseMax, ChaseAccel, ChaseAbove);
                     }
                     else Damp(0.9f);
-                    bool inRange = CanSeeHero(UnalertRange);
+                    bool inRange = HeroWithin(UnalertRange);
                     lostFor = inRange ? 0f : lostFor + Time.deltaTime;
                     if (!Battle && lostFor >= GiveUpTime) yield break;
                     yield return null;
                 }
-                if (!CanSeeHero(UnalertRange)) continue;
+                if (!HeroWithin(AttackRange)) continue;
 
                 if (Random.value < JukeChance)
                 {
                     float jt = Random.Range(JukeMin, JukeMax);
                     float j = 0f;
-                    while (j < jt) { j += Time.deltaTime; DistanceFly(JukeDist, JukeSpeed, ChaseAccel, 0f); yield return null; }
+                    while (j < jt) { j += Time.deltaTime; FaceHero(); DistanceFly(JukeDist, JukeSpeed, JukeAccel, JukeAbove); yield return null; }
                 }
 
                 yield return Stab();
@@ -224,7 +229,7 @@ namespace Bilewater.Enemies
                 float dt = Random.Range(DriftMin, DriftMax);
                 float d = 0f;
                 Anim.Play(ClipFly);
-                while (d < dt) { d += Time.deltaTime; FaceHero(); DistanceFly(DriftDist, DriftSpeed, ChaseAccel, DriftAbove); yield return null; }
+                while (d < dt) { d += Time.deltaTime; FaceHero(); DistanceFly(DriftDist, DriftSpeed, DriftAccel, DriftAbove); yield return null; }
             }
         }
 
@@ -244,7 +249,7 @@ namespace Bilewater.Enemies
 
             // Stab
             SetFacing(dir.x >= 0f);
-            SpriteTf.localRotation = Quaternion.Euler(0f, 0f, FacingRight ? angle : angle - 180f);
+            SetSpriteAngle(FacingRight ? angle : angle - 180f);
             Anim.Play(true, ClipStab);
             bool bonk = false;
             t = 0f;
@@ -261,7 +266,7 @@ namespace Bilewater.Enemies
                 }
                 yield return null;
             }
-            SpriteTf.localRotation = Quaternion.identity;
+            SetSpriteAngle(0f);
 
             if (bonk)
             {
@@ -280,7 +285,7 @@ namespace Bilewater.Enemies
 
         protected override void OnDeath()
         {
-            SpriteTf.localRotation = Quaternion.identity;
+            SetSpriteAngle(0f);
             if (!Battle) Respawner.Schedule(Spawn, RespawnDelay, RespawnHeroDist, 1f);
         }
 
@@ -304,7 +309,12 @@ namespace Bilewater.Enemies
                 Destroy(gameObject);
                 yield break;
             }
-            yield return BileDeath.Swell(this, SwellTime, ClipSwell);
+            // Corpse "Fly Out": 0.25 s with gravity (speed clamp 15), then pause mid-air and swell.
+            Body.gravityScale = GravityScaleFor(GroundGravity);
+            float fo = 0f;
+            while (fo < CorpseFlyOut) { fo += Time.deltaTime; if (Body.velocity.magnitude > 15f) Body.velocity = Body.velocity.normalized * 15f; yield return null; }
+            Body.gravityScale = 0f;
+            yield return BileDeath.Swell(this, CorpseSwell, ClipSwell);
             Explosion.Spawn(Centre, ExplosionRadius, 1, true, Explosion.BileGreen);
             Destroy(gameObject);
         }

@@ -338,3 +338,67 @@ def test_unity6_class_layouts_have_the_fields_we_read():
     from bwx.ttgen import header_flags
     hf = header_flags("6000.0.50f1")
     assert hf["m_Enabled"] & 0x4000 and not hf["m_Script"] & 0x4000
+
+
+# ------------------------------------------------------------------------------------------------ Silksong verification
+def test_classify_fields_silksong_signatures():
+    # serialized field names from Silksong.GameLibs 1.2.0-silksong1.0.30000 (research/silksong_types.md)
+    assert classify_fields({"respawnFacingDirection": 2, "respawnFacingRight": 0}) == "HazardRespawnMarker"
+    assert classify_fields({"respawnFacingRight": 1}) == "HazardRespawnMarker"
+    assert classify_fields({"surfaceWater": 1, "maggotRegion": 2, "heroMaggotsPrefab": 3}) == "UnMaggotRegion"
+    assert classify_fields({"surfaceWater": 1, "maggotKillEffect": 2, "heroMaggotsPrefab": 3}) == "MaggotRegion"
+    assert classify_fields({"color": 1, "flowSpeed": 0.0, "useSpaAnims": False}) == "SurfaceWaterRegion"
+    assert classify_fields({"waves": [], "camLocks": None, "gates": None}) == "BattleScene"
+    assert classify_fields({"startDelay": 0, "remainingEnemyToEnd": 0, "activateEnemiesOnStart": 1}) == "BattleWave"
+    assert classify_fields({"atmosCue": 1, "musicCue": 2, "mapZone": 36}) == "CustomSceneManager"
+    assert classify_fields({"hp": 10, "enemyType": 0, "invincible": False}) == "HealthManager"
+
+
+def test_find_scene_how_and_version_found(tmp_path, fake_install):
+    idx = BundleIndex(str(tmp_path))
+    idx.entries = {"scenes_scenes_scenes/organ_01.bundle": {"nodes": ["CAB-1"]}}
+    idx._derive()
+    assert idx.find_scene_how("Organ_01") == ("scenes_scenes_scenes/organ_01.bundle", "filename")
+    assert idx.find_scene_how("Dust_09") == (None, None)
+    idx2 = BundleIndex(fake_install["bundles"]).build()
+    assert idx2.find_scene_how("Shadow_01") == ("scenes_scenes_scenes/shadow_01.bundle", "node")
+    assert steam.unity_version_found(str(tmp_path)) is None
+    assert steam.unity_version_found(fake_install["data"]) == "2022.3.52f1"
+
+
+def test_default_scene_set_includes_organ_route(tmp_path):
+    ex = bw_extract.Extractor(bw_extract.parse_args(["--out", str(tmp_path)]))
+    idx = BundleIndex(str(tmp_path))
+    idx.entries = {f"scenes_scenes_scenes/{n.lower()}.bundle": {"nodes": [f"CAB-{i}"]}
+                   for i, n in enumerate(["Shadow_01", "Shadow_04", "Dust_09", "Organ_01", "Dust_06", "Bellway_Shadow"])}
+    idx._derive()
+    ex.index = idx
+    assert ex.scene_list() == ["shadow_01", "shadow_04", "Bellway_Shadow", "Dust_09", "Organ_01"]
+    ex.a = bw_extract.parse_args(["--out", str(tmp_path), "--no-organ"])
+    assert ex.scene_list() == ["shadow_01", "shadow_04", "Bellway_Shadow"]
+    ex.a = bw_extract.parse_args(["--out", str(tmp_path), "--scenes", "Organ_01"])
+    assert ex.scene_list() == ["Organ_01"]                               # the scene filter wins
+    o = bw_extract.Extractor(bw_extract.parse_args(["--out", str(tmp_path)])).options()
+    assert o.spike_hazard_types == {2, 3, 4, 5, 9, 11, 12} and o.damage_hazard_types == {0, 1, 6, 7, 8, 10}
+
+
+def test_self_check_on_fake_install(fake_install, tmp_path):
+    out = str(tmp_path / "sc")
+    rc = bw_extract.main(["--silksong", fake_install["install"], "--out", out, "--self-check", "--terrain-layer", "3"])
+    assert rc == 0
+    txt = open(os.path.join(out, "self_check.txt"), encoding="utf-8").read()
+    assert "unity: 2022.3.52f1 (from globalgamemanagers)" in txt
+    assert "Shadow_* scenes (1): Shadow_01" in txt
+    assert "extra Organ_01: NOT FOUND" in txt
+    assert "scene Shadow_01: bundle scenes_scenes_scenes/shadow_01.bundle (node)" in txt
+    assert "key classes: TransitionPoint=2" in txt
+    assert "TransitionPoint fields: targetScene=yes, entryPoint=yes, respawnMarker=yes" in txt
+    assert "gate left1 -> Aqueduct_04/right1" in txt
+    assert "enemies 16" in txt
+    assert not os.path.exists(os.path.join(out, "pack.json"))          # nothing extracted
+    assert bw_extract.main(["--silksong", str(tmp_path / "nowhere"), "--out", out, "--self-check"]) == 2
+    assert "LOCATE FAILED" in open(os.path.join(out, "self_check.txt"), encoding="utf-8").read()
+
+
+def test_out_required_without_self_check():
+    assert bw_extract.main(["--silksong", "x"]) == 2

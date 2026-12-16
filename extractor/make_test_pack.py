@@ -44,6 +44,11 @@ class Room:
         self.gates = []
         self.enemies = []
         self.boss = None
+        self.traps = []        # level["traps"] (docs/TRAPS.md), room coordinates
+
+    def trap(self, typ, path, x, y, rot=0.0, links=(), **params):
+        self.traps.append({"type": typ, "path": path, "x": x, "y": y, "rot": rot,
+                           "params": {k: float(v) for k, v in params.items()}, "links": list(links)})
 
     def solid(self, x0, y0, x1, y1, color=COL_GROUND):
         self.boxes.append((x0, y0, x1, y1, "terrain", color, 1))
@@ -82,7 +87,8 @@ class Room:
                                                  z=-0.5 if role in ("maggot", "water") else 0.0,
                                                  order=5 if role in ("maggot", "water") else 0))
         return {"name": self.name, "width": self.w, "height": self.h, "music": "area", "sprites": sprites,
-                "colliders": cols, "gates": self.gates, "enemies": self.enemies, "boss": self.boss}
+                "colliders": cols, "gates": self.gates, "enemies": self.enemies, "boss": self.boss,
+                "traps": self.traps}
 
     @staticmethod
     def _rect_sprite(writer, x0, y0, x1, y1, color, name, z=0.0, order=0):
@@ -136,6 +142,19 @@ def shadow_02():
     r.enemy("Bloat Roach", 48.0, 18.0, False)
     r.enemy("Dustroach Pollywog", 32.0, 2.2, False)
     r.enemy("Swamp Drifter", 22.0, 21.0, False)
+    # traps (docs/TRAPS.md): a tripwire before the spikes fires a ceiling and a wall stake shooter; a spike ball
+    # swings over the maggot pool when the hero is on the platforms; a crumbling stepping stone
+    folder = "Trap Hall/Swamp Stake Shooter Folder"
+    r.trap("tripwire", "Trap Hall/Swamp Trap Wire", 51.5, 5.5, links=[folder],
+           minX=51.4, minY=4.0, maxX=51.6, maxY=7.0, delay=0.1, cameraMargin=6.0, linkFrom=0)
+    r.trap("stake_shooter", folder + "/Swamp Stake Shooter", 55.5, 26.6, 270.0, slots=3,
+           s0x=54.6, s0y=26.6, s1x=55.5, s1y=26.6, s2x=56.4, s2y=26.6, angle=270, appear=0.65, spread=2, speed=30,
+           damage=1)
+    r.trap("stake_shooter", folder + "/Swamp Stake Shooter (1)", 62.6, 6.5, 180.0, slots=0, angle=180,
+           appear=0.65, spread=2, speed=30, damage=1)
+    r.trap("spike_ball", "stake_trap_swing_repeater", 32.0, 26.0, length=15, angle=0, radius=1.4, damage=2,
+           antic=1.3, ramp=2.75, omega=140, sweep=180)
+    r.trap("crumble_plat", "moss_crumble_plat", 16.0, 11.75, minX=14.5, minY=11.5, maxX=17.5, maxY=12.0)
     return r
 
 

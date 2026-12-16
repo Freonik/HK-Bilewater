@@ -92,6 +92,11 @@ namespace Bilewater.Boss
             Place(Vector2.zero);
         }
 
+        private void OnDestroy()
+        {
+            try { if (line != null && line.material != null) Destroy(line.material); } catch (System.Exception) { }
+        }
+
         private void SetActiveVisual(bool on)
         {
             if (ballSr != null) ballSr.enabled = on;

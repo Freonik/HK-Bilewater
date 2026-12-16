@@ -312,7 +312,8 @@ namespace Bilewater.World
                 if (Overlaps(q, r)) { Problems.Add("Map: " + q.Name + " still overlaps " + r.Name + "."); return; }
         }
 
-        public static float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+        /// <summary>Clamp; NaN -> lo (a NaN marker/hero position would give the UI element a NaN anchoredPosition).</summary>
+        public static float Clamp(float v, float lo, float hi) { return float.IsNaN(v) || v < lo ? lo : (v > hi ? hi : v); }
     }
 
     public enum MapMarkerKind { Exit, Boss, Spring }

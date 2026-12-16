@@ -41,6 +41,7 @@ public static class CoreTests
         GeometryTests();
         WavTests(packDir);
         SettingsTests();
+        ModMenuTests();
         MapLayoutTests(packDir, args.Length > 1 ? args[1] : null);
         MapArtTests();
         MapSaveTests();
@@ -295,6 +296,71 @@ public static class CoreTests
         Check(d != null && d.Frames == 5, "truncated data tolerated (" + err + ")");
         d = WavParser.Parse(File.ReadAllBytes(Path.Combine(packDir, "audio/area.wav")), out err);
         Check(d != null && d.Frames == 441 && d.SampleRate == 22050, "sample pack wav with LIST chunk (" + err + ")");
+    }
+
+    private static void ModMenuTests()
+    {
+        // HP scale options: standard list, hand-edited values stay selectable, bad values -> 1.
+        float[] o = ModMenuLogic.ScaleOptions(1f);
+        Eq(6, o.Length, "standard scale count");
+        Eq(2, ModMenuLogic.ScaleIndex(o, 1f), "1.0 -> index 2");
+        Eq(5, ModMenuLogic.ScaleIndex(o, 2f), "2.0 -> index 5");
+        Eq(0.75f, ModMenuLogic.ScaleAt(o, 1), "index 1 -> 0.75");
+        Eq(2f, ModMenuLogic.ScaleAt(o, 99), "index clamped high");
+        Eq(0.5f, ModMenuLogic.ScaleAt(o, -3), "index clamped low");
+        Eq(1f, ModMenuLogic.ScaleAt(null, 0), "null options -> 1");
+        Eq(0, ModMenuLogic.ScaleIndex(new float[0], 1f), "empty options -> 0");
+        string[] lab = ModMenuLogic.ScaleLabels(o);
+        Eq("50%", lab[0], "label 0.5"); Eq("75%", lab[1], "label 0.75"); Eq("125%", lab[3], "label 1.25"); Eq("200%", lab[5], "label 2");
+        float[] c = ModMenuLogic.ScaleOptions(3f);
+        Eq(7, c.Length, "custom 3.0 added");
+        Eq(3f, c[6], "custom value sorted last");
+        Eq(6, ModMenuLogic.ScaleIndex(c, 3f), "custom value selected");
+        Eq("300%", ModMenuLogic.ScaleLabels(c)[6], "custom label");
+        Eq(7, ModMenuLogic.ScaleOptions(0.3f).Length, "custom 0.3 added");
+        Eq(0.3f, ModMenuLogic.ScaleOptions(0.3f)[0], "custom 0.3 sorted first");
+        Eq(6, ModMenuLogic.ScaleOptions(float.NaN).Length, "NaN treated as 1 (no extra option)");
+        Eq(6, ModMenuLogic.ScaleOptions(-2f).Length, "negative treated as 1");
+        Eq(2, ModMenuLogic.ScaleIndex(o, float.NaN), "NaN selects 100%");
+        Eq(6, ModMenuLogic.ScaleOptions(1.0004f).Length, "within epsilon is standard");
+        // Booleans.
+        Eq(1, ModMenuLogic.BoolIndex(true), "true -> 1");
+        Check(ModMenuLogic.BoolAt(1) && !ModMenuLogic.BoolAt(0) && !ModMenuLogic.BoolAt(5), "BoolAt");
+        // Door position: auto has a single value; reset and restore within one menu session.
+        Eq(1, ModMenuLogic.DoorValues(float.NaN, float.NaN).Length, "auto door: one value");
+        Eq(0, ModMenuLogic.DoorIndex(float.NaN, 3f), "half NaN is auto");
+        string[] dv = ModMenuLogic.DoorValues(120.5f, 7f);
+        Eq(2, dv.Length, "custom door: two values");
+        Eq("Custom 120.5, 7", dv[1], "custom door label");
+        GlobalSettings g = new GlobalSettings { WaterwaysDoorX = 120.5f, WaterwaysDoorY = 7f };
+        Eq(1, ModMenuLogic.DoorIndex(g.WaterwaysDoorX, g.WaterwaysDoorY), "custom door index");
+        ModMenuLogic.ApplyDoor(g, 0, 120.5f, 7f);
+        Check(float.IsNaN(g.WaterwaysDoorX) && float.IsNaN(g.WaterwaysDoorY), "reset door to auto");
+        ModMenuLogic.ApplyDoor(g, 1, 120.5f, 7f);
+        Check(g.WaterwaysDoorX == 120.5f && g.WaterwaysDoorY == 7f, "restore custom door");
+        ModMenuLogic.ApplyDoor(g, 1, float.NaN, float.NaN);
+        Check(float.IsNaN(g.WaterwaysDoorX), "index 1 without a custom position stays auto");
+        ModMenuLogic.ApplyDoor(null, 0, 0f, 0f); // must not throw
+        // Pack status line.
+        Eq("Not loaded", ModMenuLogic.PackStatus(false, null, 0, false, false, 0), "status not loaded");
+        Eq("Missing", ModMenuLogic.PackStatus(true, new List<string> { "Pack folder not found: 'x'." }, 0, false, false, 0), "status missing folder");
+        Eq("Missing", ModMenuLogic.PackStatus(true, new List<string> { "pack.json not found in x" }, 0, false, false, 0), "status missing pack.json");
+        Eq("2 errors", ModMenuLogic.PackStatus(true, new List<string> { "a", "b" }, 0, false, false, 0), "status errors");
+        Eq("1 error", ModMenuLogic.PackStatus(true, new List<string> { "a" }, 0, false, false, 0), "status one error");
+        Eq("No entry gate", ModMenuLogic.PackStatus(true, new List<string>(), 1, false, false, 5), "status no gate");
+        Eq("Setup failed", ModMenuLogic.PackStatus(true, null, 0, true, false, 5), "status setup failed");
+        Eq("OK, 24 rooms", ModMenuLogic.PackStatus(true, null, 0, true, true, 24), "status ok");
+        Eq("OK, 1 room, 3 warnings", ModMenuLogic.PackStatus(true, null, 3, true, true, 1), "status ok + warnings");
+        Check(ModMenuLogic.PackDescription("r", new List<string> { new string('x', 500) }, false).Length < 170, "long error shortened");
+        Check(ModMenuLogic.PackDescription("C:/pack", null, true).Contains("C:/pack"), "ok description shows the root");
+        Eq("abc", ModMenuLogic.Shorten("abc", 2), "Shorten tiny max");
+        Eq("", ModMenuLogic.Shorten(null, 10), "Shorten null");
+        // New setting: defaults true, survives JSON, missing in old files -> true.
+        Check(new GlobalSettings().MapWithoutMapItem, "MapWithoutMapItem defaults to true");
+        GlobalSettings old = JsonConvert.DeserializeObject<GlobalSettings>("{\"DebugLog\": true}");
+        Check(old.MapWithoutMapItem && old.DebugLog, "old JSON without MapWithoutMapItem");
+        GlobalSettings off = JsonConvert.DeserializeObject<GlobalSettings>(JsonConvert.SerializeObject(new GlobalSettings { MapWithoutMapItem = false, DebugTools = true, EnemyHpScale = 1.25f }));
+        Check(!off.MapWithoutMapItem && off.DebugTools && off.EnemyHpScale == 1.25f, "menu settings JSON round trip");
     }
 
     private static void SettingsTests()

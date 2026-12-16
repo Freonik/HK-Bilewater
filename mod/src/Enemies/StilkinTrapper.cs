@@ -41,13 +41,20 @@ namespace Bilewater.Enemies
         private static readonly string[] ClipThrow = { "Throw", "Attack", "Idle" };
         private static readonly string[] ClipAttackEnd = { "Attack End", "Throw End", "Fall", "Idle" };
 
-        public static readonly Vector2 Size = new Vector2(1.0f, 2.2f); // TUNE
+        public static readonly Vector2 Size = new Vector2(1.23f, 3.11f); // scene dump: body box 1.234 x 3.112
         public static readonly Color PlaceholderColor = new Color(0.3f, 0.45f, 0.35f, 1f);
+
+        protected override float ArtPivotAboveFeet { get { return 1.77f; } } // box offset -0.21, height 3.11
 
         public static EnemyBase Create(Bilewater.Pack.EnemySpawn spawn)
         {
             return EnemyBase.Create<StilkinTrapper>(spawn, ActorName, Size, 1f, PlaceholderColor, false);
         }
+
+        // hk-fsms Swamp Muckman Tall Control: Water Exit Q sets vy 35, the battle Water Exit vy 42; both go straight to
+        // Flutter Start (ENEMY-FIDELITY).
+        protected override float AmbushExitVy { get { return 35f; } }
+        protected override float BattleExitVy { get { return 42f; } }
 
         /// <summary>The attack hop goes toward the hero (it has to get above her); evade hops use the Stilkin rule.</summary>
         protected override float HopDirection(bool attackHop)

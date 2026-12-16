@@ -1,8 +1,12 @@
 // Shared Stilkin skeleton (research §3.1 Control_Swamp Muckman, reused by §3.2 Swamp Muckman Tall):
 // hidden in ground/water -> Dig Out / Water Exit -> evade hops (0-2) -> attack at the apex of a hop
 // -> 35 % "Attack Again" with 1-2 more hops -> Dive Antic, dive, dig in / splash in -> Teleport Pause 2 s
-// -> 50 % refill HP + reposition -> hidden again. Death: 50 % respawn after 3 s (not in battle mode).
+// -> 50 % refill HP -> Reset Pause 2 s -> random hide node -> hidden again. Hidden Stilkin reshuffle to a random
+// node every 5-9 s (6-9 s underwater). Death: 50 % respawn after 3 s (not in battle mode).
+// ENEMY-FIDELITY: hide nodes = the spawn point plus water-surface points near it (RoomQuery.WaterSurfacePoints);
+// ambush trigger = the FSM's two "Ambush Range" strips at |dx| ~ 10 u (hk-fsms collider dump, docs/ENEMIES.md).
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Bilewater.Enemies
@@ -21,16 +25,26 @@ namespace Bilewater.Enemies
         protected const float RespawnDelay = 3f, RespawnChance = 0.5f;
         protected const float WaterAnticTime = 1f;
         protected const float WaterExitVyMin = 30f, WaterExitVyMax = 40f;
+        // ---- hk-fsms Control_Swamp Muckman_Muckman Pool (ENEMY-FIDELITY) ----
+        protected const float JumpDistance = 10f;   // FSM var "Jump Distance" = 10 (Evade Dir: hop back when |dx| <= it)
+        protected const float ShuffleMin = 5f, ShuffleMax = 9f;           // Hidden G / Hidden W: WaitRandom 5-9 -> SHUFFLE
+        protected const float ShuffleWaterMin = 6f, ShuffleWaterMax = 9f; // Hidden Underwater: WaitRandom 6-9
+        protected const float WaterAnticQTime = 0.2f;                     // Water Antic Q (ambush from underwater)
+        protected const float WaterExitLowVyMin = 26f, WaterExitLowVyMax = 28f; // Water Exit Low
+        protected const float ResetPause = 2f;      // Reset Pause after Refill HP?
+        // Ambush Range (scene object dump, world units, relative to the hide point on the ground; the FSM pivot sits
+        // 1.22 u above it): two strips 1.36-1.39 x 10.62 centred at x = -10.05 / +10.03, y = pivot + 2.64.
+        protected const float AmbushInner = 9.35f, AmbushOuter = 10.73f;
+        protected const float AmbushDyMin = 1.22f + 2.64f - 5.31f, AmbushDyMax = 1.22f + 2.64f + 5.31f;
 
         // ---- TUNE (ranges are FSM collider sizes / not in research) ----
-        protected const float AmbushRangeX = 10f;   // TUNE: "Ambush Range" size unknown
-        protected const float AmbushRangeY = 6f;    // TUNE
-        protected const float JumpDistance = 6f;    // TUNE: "Jump Distance" (hop away when the hero is closer)
         protected const float DigOutTime = 0.5f;    // TUNE: "Dig Out" anim length unknown
         protected const float DiveAnticTime = 0.35f; // TUNE
         protected const float DigInTime = 0.3f;     // TUNE
         protected const float EmergeRangeX = 4f;    // TUNE: battle "emerge range" half width
-        protected const float EmergeVx = 4f;        // TUNE: sideways speed of a water exit (research gives only vy)
+        // Water exits set only vy (SetVelocity2d x unset, FSM): they leap straight up.
+        protected const float NodeRangeX = 14f, NodeRangeY = 8f, NodeStep = 3f; // TUNE: hide-node search around the spawn
+        protected const int MaxNodes = 8;           // TUNE
         protected const int MaxHopsPerEngage = 6;   // TUNE: safety cap
         protected const int MaxAttacksPerEngage = 3; // TUNE: cap for repeated 35 % rolls
 
@@ -67,36 +81,109 @@ namespace Bilewater.Enemies
         protected override IEnumerator Brain()
         {
             Home = ResolveGround(Home);
-            transform.position = Home;
+            BuildNodes();
+            // FSM Init -> Get Node: a random hide node (battle Stilkin stay on their wave spot).
+            transform.position = Battle ? Home : RandomNode();
             SetHidden(true);
             yield return null;
             while (true)
             {
                 bool airborne;
+                bool attackAtApex = false;
                 if (Battle)
                 {
                     yield return BattleEmerge();
                     airborne = true;
+                    attackAtApex = true; // Water Exit -> Emerge Choice -> Attack Antic
                 }
                 else
                 {
-                    while (!AmbushTriggered()) yield return null;
+                    yield return HideUntilAmbush();
                     bool water = HiddenInWater();
-                    if (water) { yield return WaterExit(Random.Range(HopVyMin, HopVyMax)); airborne = true; }
+                    if (water)
+                    {
+                        yield return WaterExit(AmbushExitVy, WaterAnticQTime);
+                        airborne = true;
+                        attackAtApex = true; // Water Exit Low -> Emerge Choice -> Attack Antic
+                    }
                     else { yield return DigOut(); airborne = false; }
                 }
-                yield return Engage(airborne);
+                yield return Engage(airborne, attackAtApex);
                 yield return Retreat();
                 yield return Wait(TeleportPause);
                 if (Battle || landTimedOut)
                 {
                     transform.position = Home;
                 }
-                else if (Random.value < RefillChance)
+                else
                 {
-                    Hp = MaxHp;
-                    transform.position = Home;
+                    // Refill HP? (50 %), Reset Pause 2 s, then a random node (FSM Repick Node -> Get Node).
+                    if (Random.value < RefillChance) Hp = MaxHp;
+                    yield return Wait(ResetPause);
+                    transform.position = RandomNode();
                 }
+            }
+        }
+
+        // ---- hide nodes (ENEMY-FIDELITY) ----
+        private readonly List<Vector2> nodes = new List<Vector2>();
+        private static readonly List<Vector2> scratch = new List<Vector2>();
+
+        /// <summary>The spawn point plus up to MaxNodes-1 water-surface points within NodeRangeX/Y of it. Silksong
+        /// Stilkin share a "Teleplane" node folder per room; the pack has no nodes, so water surfaces stand in.</summary>
+        private void BuildNodes()
+        {
+            nodes.Clear();
+            nodes.Add(Home);
+            if (Battle) return;
+            scratch.Clear();
+            try { RoomQuery.WaterSurfacePoints(Home, NodeRangeX, NodeRangeY, NodeStep, scratch); }
+            catch (System.Exception e) { Modding.Logger.LogWarn("[Bilewater] Stilkin hide nodes: " + e.Message); scratch.Clear(); }
+            // Spread the picks over the list instead of taking only the nearest ones.
+            int stride = Mathf.Max(1, Mathf.CeilToInt(scratch.Count / (float)(MaxNodes - 1)));
+            for (int i = 0; i < scratch.Count && nodes.Count < MaxNodes; i += stride)
+            {
+                Vector2 n = scratch[i] + new Vector2(0f, -0.5f); // just under the surface: HiddenInWater() is true
+                if ((n - Home).sqrMagnitude < 1f) continue;
+                if (InsideTerrain(n)) continue;
+                nodes.Add(n);
+            }
+        }
+
+        protected Vector2 RandomNode()
+        {
+            if (nodes.Count == 0) return Home;
+            return nodes[Random.Range(0, nodes.Count)];
+        }
+
+        /// <summary>Hidden G / W / Underwater: wait for the Ambush Range, reshuffling to a random node every 5-9 s
+        /// (6-9 s underwater).</summary>
+        private IEnumerator HideUntilAmbush()
+        {
+            float prevAbsDx = float.MaxValue;
+            float shuffleAt = Time.time + (HiddenInWater() ? Random.Range(ShuffleWaterMin, ShuffleWaterMax)
+                                                           : Random.Range(ShuffleMin, ShuffleMax));
+            while (true)
+            {
+                if (HeroActive)
+                {
+                    Vector2 h = HeroPos;
+                    Vector2 p = transform.position;
+                    float adx = Mathf.Abs(h.x - p.x);
+                    if (EnemyMath.AmbushStrip(prevAbsDx, adx, h.y - p.y, AmbushInner, AmbushOuter, AmbushDyMin, AmbushDyMax))
+                        yield break;
+                    prevAbsDx = adx;
+                }
+                else prevAbsDx = float.MaxValue;
+                if (Time.time >= shuffleAt)
+                {
+                    yield return Wait(0.1f); // Quick Reset
+                    transform.position = RandomNode();
+                    prevAbsDx = float.MaxValue;
+                    shuffleAt = Time.time + (HiddenInWater() ? Random.Range(ShuffleWaterMin, ShuffleWaterMax)
+                                                             : Random.Range(ShuffleMin, ShuffleMax));
+                }
+                yield return null;
             }
         }
 
@@ -109,14 +196,6 @@ namespace Bilewater.Enemies
             if (RoomQuery.InWater(q + new Vector2(0f, 0.2f))) return q;
             if (FindGround(q, 0.2f, 4f, out g)) return g;
             return q;
-        }
-
-        private bool AmbushTriggered()
-        {
-            if (!HeroActive) return false;
-            Vector2 h = HeroPos;
-            Vector2 p = transform.position;
-            return Mathf.Abs(h.x - p.x) <= AmbushRangeX && Mathf.Abs(h.y - p.y) <= AmbushRangeY;
         }
 
         private bool HiddenInWater()
@@ -135,20 +214,20 @@ namespace Bilewater.Enemies
             yield return Wait(DigOutTime);
         }
 
-        /// <summary>Leaps out of the water area the enemy is in (or at its position).</summary>
-        private IEnumerator WaterExit(float vy)
+        /// <summary>Water Antic Q then Water Exit Low: leaps straight up out of the water it hides in.</summary>
+        private IEnumerator WaterExit(float vy, float antic)
         {
             Vector2 p = transform.position;
             Rect w;
-            if (RoomQuery.FindWater(p + new Vector2(0f, 0.2f), 2f, out w)) p.y = w.yMax - 0.1f;
+            if (RoomQuery.FindWater(p + new Vector2(0f, 0.2f), 2f, out w)) p.y = Mathf.Min(p.y + 0.4f, w.yMax) - 0.1f;
             transform.position = p;
             Fx.Spawn(p, 1.4f, SplashColor, 0.5f);
-            yield return Wait(0.3f);
+            yield return Wait(antic);
             SetHidden(false);
             GravityOn();
             FaceHero();
             Anim.Play(true, ClipJump);
-            Vel(Mathf.Sign(DxToHero) * EmergeVx, vy);
+            Vel(0f, vy);
             Fx.Spawn(p, 2f, SplashColor, 0.4f);
         }
 
@@ -175,11 +254,12 @@ namespace Bilewater.Enemies
             GravityOn();
             FaceHero();
             Anim.Play(true, ClipJump);
-            Vel(Mathf.Sign(DxToHero) * EmergeVx, Random.Range(WaterExitVyMin, WaterExitVyMax));
+            Vel(0f, BattleExitVy);
             Fx.Spawn(surface, 2f, water ? SplashColor : DirtColor, 0.4f);
         }
 
-        private IEnumerator Engage(bool startAirborne)
+        /// <param name="attackAtApex">Water exits go straight to Attack Antic (FSM "Emerge Choice"), range or not.</param>
+        private IEnumerator Engage(bool startAirborne, bool attackAtApex)
         {
             int hopsLeft = Random.Range(0, 3); // "Set Evade Hops": RandInt 0-2
             int attacks = 0;
@@ -189,7 +269,7 @@ namespace Bilewater.Enemies
             if (startAirborne)
             {
                 yield return WaitApex(2f, 0f);
-                if (HeroActive && CanAttack())
+                if (HeroActive && (CanAttack() || (attackAtApex && EmergeAttacksAlways)))
                 {
                     yield return Attack();
                     attacks++;
@@ -223,7 +303,15 @@ namespace Bilewater.Enemies
             }
         }
 
-        /// <summary>Hop direction: away when the hero is closer than Jump Distance, otherwise toward her.</summary>
+        /// <summary>vy of the ambush water exit (Stilkin: Water Exit Low 26-28).</summary>
+        protected virtual float AmbushExitVy { get { return Random.Range(WaterExitLowVyMin, WaterExitLowVyMax); } }
+        /// <summary>vy of the battle water exit (Stilkin: Water Exit 30-40).</summary>
+        protected virtual float BattleExitVy { get { return Random.Range(WaterExitVyMin, WaterExitVyMax); } }
+
+        /// <summary>Stilkin: water exits always attack at the apex (FSM). Trapper overrides (its flutter needs range).</summary>
+        protected virtual bool EmergeAttacksAlways { get { return true; } }
+
+        /// <summary>Hop direction (FSM Evade Dir): away when the hero is within Jump Distance (10 u), otherwise toward her.</summary>
         protected virtual float HopDirection(bool attackHop)
         {
             float toHero = DxToHero >= 0f ? 1f : -1f;

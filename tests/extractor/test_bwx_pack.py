@@ -12,19 +12,23 @@ from bwx import geom
 from bwx import pack as P
 from conftest import PACKMODEL
 
-CS_TYPES = {"int": {"int"}, "float": {"float"}, "bool": {"bool"}, "string": {"str", "str?"}, "float[]": {"float4?"},
+CS_TYPES = {"int": {"int"}, "float": {"float"}, "bool": {"bool"}, "string": {"str", "str?"}, "float[]": {"float4?", "floats?"},
             "List<float[]>": {"points"}, "List<string>": {"strlist"}, "Dictionary<string, string>": {"strdict"},
             "EnemySpawn": {"obj?"}, "Dictionary<string, ClipData>": {"dict"}}
 
 
 def parse_packmodel():
     src = open(PACKMODEL, encoding="utf-8").read()
+    # partial classes may be extended in sibling files PackModel.*.cs: merge their [JsonProperty] fields
+    import glob as _glob
+    all_src = [src] + [open(f, encoding="utf-8").read()
+                       for f in sorted(_glob.glob(os.path.join(os.path.dirname(PACKMODEL), "PackModel.*.cs")))]
     classes = {}
-    for m in re.finditer(r"public (?:partial )?class (\w+)\s*\{(.*?)\n    \}", src, re.S):
-        fields = {}
-        for f in re.finditer(r'\[JsonProperty\("(\w+)"\)\]\s*public\s+([\w<>\[\], ]+?)\s+\w+\s*[;=]', m.group(2)):
-            fields[f.group(1)] = f.group(2).strip()
-        classes[m.group(1)] = fields
+    for text in all_src:
+        for m in re.finditer(r"public (?:partial )?class (\w+)\s*\{(.*?)\n    \}", text, re.S):
+            fields = classes.setdefault(m.group(1), {})
+            for f in re.finditer(r'\[JsonProperty\("(\w+)"\)\]\s*public\s+([\w<>\[\], ]+?)\s+\w+\s*[;=]', m.group(2)):
+                fields[f.group(1)] = f.group(2).strip()
     roles = re.findall(r'public const string \w+ = "(\w+)";', src)
     fmt = int(re.search(r"public const int Current = (\d+);", src).group(1))
     return classes, roles, fmt

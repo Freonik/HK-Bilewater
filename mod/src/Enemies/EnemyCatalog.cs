@@ -20,7 +20,7 @@ namespace Bilewater.Enemies
             Reg(Slubberlug.Create, "Dustroach Pollywog", "Slubberlug", "Pollywog", "DustroachPollywog");
             Reg(PollywogSpawnerProxy.Create, "Dustroach Pollywog Spawner", "Pollywog Spawner");
             Reg(MothleafLagnia.Create, "Swamp Drifter", "Mothleaf Lagnia", "SwampDrifter", "Swamp Drifter Rest");
-            Reg(Muckroach.Create, "Muckroach", "Muck Roach");
+            Reg(Muckroach.Create, "Muckroach", "Muck Roach", "Dustroach"); // Dustroach = inferred internal name (MEDIUM)
         }
 
         private static void Reg(Func<EnemySpawn, EnemyBase> factory, params string[] names)

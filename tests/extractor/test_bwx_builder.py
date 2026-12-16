@@ -376,3 +376,162 @@ def test_closed_edge_loop_stays_edge():
     lv, _, _ = s.build()
     assert [c["shape"] for c in lv["colliders"]] == ["edge"]
     assert len(lv["colliders"][0]["points"]) == 5
+
+
+# ------------------------------------------------------------------------------------------------ Silksong types
+# Evidence for every expectation below: Silksong.GameLibs 1.2.0-silksong1.0.30000 reference DLLs
+# (see /home/claude/research/silksong_types.md).
+def test_silksong_hazard_type_enum_mapping():
+    assert B.HAZARD_NAMES[1] == "ENEMY" and B.HAZARD_NAMES[2] == "SPIKES" and B.HAZARD_NAMES[12] == "COAL_SPIKES"
+    s = G("Shadow_05")
+    for ht in range(0, 14):
+        s.node(f"h{ht}", f"Hazard {ht}", comps=[box(1, 1, trigger=True), mb("DamageHero", damageDealt=1, hazardType=ht)])
+    lv, _, rep = s.build()
+    role = {c["path"]: c["role"] for c in lv["colliders"]}
+    for ht in (2, 3, 4, 5, 9, 11, 12):
+        assert role[f"Hazard {ht}"] == "spikes", ht
+    for ht in (0, 1, 6, 7, 8, 10):
+        assert role[f"Hazard {ht}"] == "damage", ht
+    assert role["Hazard 13"] == "damage"                               # unknown -> damage, soft
+    c = rep.counts["-"]
+    assert c["assume_hazardType_unknown"] == 1 and c["hazardType_2"] == 1
+    assert any("unknown hazardType 13" in m for m, _ in rep.warnings["-"].values())
+
+
+def test_maggot_region_links_and_unmaggot_is_clean():
+    s = G("Shadow_13")
+    s.node("w1", "Surface Water Region", comps=[box(10, 3, trigger=True), mb("SurfaceWaterRegion", flowSpeed=0.0)])
+    s.node("w2", "Surface Water Region (1)", comps=[box(10, 3, trigger=True), mb("SurfaceWaterRegion", flowSpeed=0.0)])
+    s.node("mr", "Maggot Region", comps=[mb("MaggotRegion", surfaceWater=pptr(1), heroMaggotsYPos=0.0)])
+    s.node("ur", "Clean Pool", comps=[mb("UnMaggotRegion", surfaceWater=pptr(2), maggotRegion=pptr(3))])
+    # a MaggotRegion with its own trigger and a float field containing 'maggot' (must not mean "clean")
+    s.node("m2", "Infested", comps=[box(4, 2, trigger=True), mb("MaggotRegion", heroMaggotsYPos=0.0)])
+    # an UnMaggotRegion trigger must be clean water although its class name contains 'Maggot'
+    s.node("u2", "Wash", comps=[box(4, 2, trigger=True), mb("UnMaggotRegion", heroMaggotsYPos=0.0)])
+    # water with an UnMaggotRegion child (no surfaceWater link) -> clean
+    s.node("w3", "Surface Water Region (2)", comps=[box(10, 3, trigger=True), mb("SurfaceWaterRegion")])
+    s.node("u3", "UnMaggot", parent="w3", comps=[mb("UnMaggotRegion")])
+    lv, b, rep = s.build(FakeResolver(nodes={1: "w1", 2: "w2", 3: "mr"}))
+    role = {c["path"]: c["role"] for c in lv["colliders"]}
+    assert role["Surface Water Region"] == "maggot"
+    assert role["Surface Water Region (1)"] == "water"
+    assert role["Infested"] == "maggot"
+    assert role["Wash"] == "water"
+    assert role["Surface Water Region (2)"] == "water"
+    assert "water_by_default_maggot" not in rep.counts.get("-", {})
+
+
+def test_battle_scene_waves_list_wins_over_names():
+    s = G("Shadow_18")
+    s.node("bs", "Battle Scene", comps=[mb("BattleScene", waves=[pptr(11), pptr(12), pptr(13)])])
+    s.node("wa", "Wave 1 - also activate bell camlock", parent="bs", active=False, comps=[mb("BattleWave")])
+    s.node("wb", "Second", parent="bs", active=False, comps=[mb("BattleWave")])          # not named "Wave N"
+    s.node("wc", "Wave 6 - Boss", parent="bs", active=False, comps=[mb("BattleWave")])
+    s.node("e1", "Swamp Muckman", parent="wa", comps=[mb("HealthManager")])
+    s.node("e2", "Swamp Mosquito", parent="wb", comps=[mb("HealthManager")])
+    s.node("boss", "Swamp Shaman", parent="wc", comps=[mb("HealthManager")])
+    lv, _, rep = s.build(FakeResolver(nodes={11: "wa", 12: "wb", 13: "wc"}))
+    by = {e["type"]: e["wave"] for e in lv["enemies"]}
+    assert by == {"Swamp Muckman": 0, "Swamp Mosquito": 1}
+    assert lv["boss"]["wave"] == 2                                      # list index, not 6-1
+    assert rep.counts["-"]["waves_from_battlescene"] == 3
+
+
+def test_battle_scene_without_readable_waves_falls_back_to_names():
+    s = G("Shadow_18")
+    s.node("bs", "Battle Scene", comps=[mb("BattleScene")])               # 'waves' missing (e.g. layout unknown)
+    s.node("w2", "Wave 2", parent="bs", active=False)
+    s.node("w3", "Wave 3 - Trap Swings", parent="bs", active=False)
+    s.node("e", "Swamp Mosquito", parent="w3", comps=[mb("HealthManager")])
+    lv, _, rep = s.build()
+    assert lv["enemies"][0]["wave"] == 1
+    assert rep.counts["-"]["assume_waves_by_name"] == 1
+
+
+def test_hazard_respawn_marker_facing_direction_enum():
+    s = G()
+    s.node("floor", "Floor", layer=8, comps=[box(60, 2)], pos=(30, -1, 0))
+    for i, (fd, fr) in enumerate([(1, True), (2, False), (0, True), (None, False)]):
+        f = {"respawnFacingRight": fr}
+        if fd is not None:
+            f["respawnFacingDirection"] = fd
+        s.node(f"g{i}", f"left{i + 1}", pos=(0.5 + i * 10, 3, 0),
+               comps=[box(1, 4, trigger=True), mb("TransitionPoint", targetScene="X", entryPoint="y", respawnMarker=pptr(100 + i))])
+        s.node(f"m{i}", "Hazard Respawn Marker", parent=f"g{i}", pos=(2, -2, 0), comps=[mb("HazardRespawnMarker", **f)])
+    lv, _, rep = s.build(FakeResolver(nodes={100 + i: f"m{i}" for i in range(4)}))
+    face = {g["name"]: g["respawnFacingRight"] for g in lv["gates"]}
+    assert face["left1"] is False            # Left wins over the obsolete bool
+    assert face["left2"] is True             # Right
+    assert face["left3"] is True             # None -> gate default (left gate faces right)
+    assert face["left4"] is False            # HK-style marker: the bool
+    assert rep.counts["-"]["respawn_facing_none"] == 1
+
+
+def test_deactivate_if_playerdata_false_object_to_deactivate():
+    s = G()
+    s.node("ctl", "Controller", comps=[mb("DeactivateIfPlayerdataFalse", boolName="b", objectToDeactivate=pptr(5))])
+    s.node("e1", "Swamp Goomba", parent="ctl", comps=[mb("HealthManager")])     # controller itself stays active
+    s.node("tgt", "Gated", comps=[])
+    s.node("e2", "Swamp Mosquito", parent="tgt", comps=[mb("HealthManager")])  # hidden through objectToDeactivate
+    s.node("own", "Own", comps=[mb("DeactivateIfPlayerdataFalse", boolName="b", objectToDeactivate=pptr(9))])
+    s.node("e3", "Bloat Roach", parent="own", comps=[mb("HealthManager")])     # unresolved target -> self hidden
+    lv, _, rep = s.build(FakeResolver(nodes={5: "tgt"}))
+    assert [e["type"] for e in lv["enemies"]] == ["Swamp Goomba"]
+    assert rep.counts["-"]["assume_hidden_target_unresolved"] == 1
+
+
+def test_inactive_boss_outside_waves_is_exported():
+    s = G("Organ_01")
+    s.node("bsc", "Boss Scene")
+    s.node("ph", "Phantom", parent="bsc", active=False, pos=(20, 4, 0), comps=[mb("HealthManager")])
+    s.node("x", "Swamp Goomba", active=False, comps=[mb("HealthManager")])
+    lv, b, rep = s.build()
+    assert lv["boss"]["type"] == "Phantom" and lv["boss"]["wave"] == -1
+    assert lv["enemies"] == [] and "Phantom" in b.actor_nodes
+    assert rep.counts["-"]["boss_inactive_exported"] == 1
+
+
+def test_silksong_dynamic_wall_owners():
+    s = G()
+    s.node("g", "Swamp Gate", layer=8, comps=[box(1, 4), mb("Gate")])
+    s.node("w", "Wall", layer=8, comps=[box(1, 4), mb("BreakableWithExternalDebris")])
+    lv, _, _ = s.build()
+    assert [c["role"] for c in lv["colliders"]] == ["other", "other"]
+
+
+def _lv(gates):
+    return {"gates": [{"name": n, "targetScene": t, "entryPoint": e} for n, t, e in gates]}
+
+
+def test_repair_gate_links_known_dynamic_and_reverse():
+    levels = {"Shadow_04": _lv([("left1", "Dust_Maze_09_entrance", "right1"), ("right1", "Shadow_04b", "left1")]),
+              "Dust_09": _lv([("right1", "Dust_Maze_Last_Hall", "left1"), ("door1", "Organ_01", "left1"),
+                              ("left2", "Dust_Maze_08_completed", "right2")]),
+              "Organ_01": _lv([("left1", "Dust_09", "door1"), ("left3", "Library_12", "door1"),
+                               ("left2", "Nowhere", "x")]),
+              "Shadow_04b": _lv([("left1", "Shadow_04", "right1")])}
+    levels["Dust_09"]["gates"].append({"name": "door2", "targetScene": "Organ_01", "entryPoint": "left2"})
+    rep = Report()
+    n = B.repair_gate_links(levels, report=rep)
+    g = {(s, x["name"]): (x["targetScene"], x["entryPoint"]) for s, lv in levels.items() for x in lv["gates"]}
+    assert g[("Shadow_04", "left1")] == ("Dust_09", "right1")          # known link
+    assert g[("Dust_09", "right1")] == ("Shadow_04", "left1")
+    assert g[("Organ_01", "left2")] == ("Dust_09", "door2")            # unique reverse link
+    assert g[("Organ_01", "left3")] == ("Library_12", "door1")         # stays external (sealed by the mod)
+    assert g[("Dust_09", "left2")] == ("Dust_Maze_08_completed", "right2")
+    assert g[("Shadow_04", "right1")] == ("Shadow_04b", "left1")       # valid in-pack link untouched
+    assert n == 3 and rep.counts["-"]["gate_relinked"] == 3
+    # partner not extracted -> nothing changes
+    solo = {"Shadow_04": _lv([("left1", "Dust_Maze_09_entrance", "right1")])}
+    assert B.repair_gate_links(solo, report=Report()) == 0
+
+
+def test_tilemap_unverified_parts_are_counted():
+    s = G()
+    s.node("tm", "TileMap", comps=[mb("tk2dTileMap", width=40, height=20, data=pptr(5))])
+    lv, _, rep = s.build(FakeResolver(data={5: {"tileSize": {"x": 1, "y": 1, "z": 1},
+                                                "tileOrigin": {"x": 0.5, "y": 0.5, "z": 0}}}))
+    assert (lv["width"], lv["height"]) == (pytest.approx(40), pytest.approx(20))     # origin not applied
+    assert rep.counts["-"]["assume_tilemap_origin_ignored"] == 1
+    lv, _, rep = s.build(FakeResolver(data={}))                                       # data unreadable
+    assert rep.counts["-"]["assume_tilemap_tile_size_1"] == 1

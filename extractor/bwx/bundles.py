@@ -189,12 +189,17 @@ class BundleIndex:
     def find_scene(self, scene):
         """Bundle (rel path) of a scene: by its BuildPlayer-<scene> node (exact, then case-insensitive), then by file
         name (basename == scene, optionally followed by a hash suffix)."""
+        return self.find_scene_how(scene)[0]
+
+    def find_scene_how(self, scene):
+        """(rel path or None, how): how = 'node' (BuildPlayer-<scene> inside the bundle) or 'filename' (fallback:
+        3DSilksong documents scenes_scenes_scenes/<lower-case scene>.bundle, not verified on the user's install)."""
         if scene in self.scene_by_node:
-            return self.scene_by_node[scene]
+            return self.scene_by_node[scene], "node"
         low = scene.lower()
         for k, v in self.scene_by_node.items():
             if k.lower() == low:
-                return v
+                return v, "node"
         best = None
         for rel in self.entries:
             base = os.path.basename(rel)[:-len(".bundle")].lower()
@@ -202,7 +207,7 @@ class BundleIndex:
             if stem == low or base == low:
                 if best is None or "scene" in rel.lower():
                     best = rel
-        return best
+        return best, ("filename" if best else None)
 
     def scenes_with_prefix(self, prefixes):
         """Scene names (from BuildPlayer nodes, else from file names of scene-looking bundles) starting with any of

@@ -15,17 +15,28 @@ from .builder import Resolver
 from .log import LOG, REPORT
 from .scene_model import Comp, Node, SceneGraph
 
-# MonoBehaviour field sets that identify a class when its MonoScript cannot be resolved
+# MonoBehaviour field sets that identify a class when its MonoScript cannot be resolved. Every field name below was
+# checked against Silksong's serialized fields (Silksong.GameLibs 1.2.0-silksong1.0.30000 reference DLLs,
+# /home/claude/research/silksong_types.md). More specific signatures come first.
 FIELD_SIGNATURES = (
     ("TransitionPoint", ("targetScene", "entryPoint")),
     ("DamageHero", ("damageDealt", "hazardType")),
-    ("HazardRespawnMarker", ("respawnFacingRight",)),
+    ("HazardRespawnMarker", ("respawnFacingDirection",)),        # Silksong (enum None/Left/Right)
+    ("HazardRespawnMarker", ("respawnFacingRight",)),            # HK (still serialized, obsolete, in Silksong)
     ("CameraLockArea", ("cameraXMin", "cameraXMax")),
     ("tk2dSpriteAnimator", ("library", "defaultClipId")),
     ("tk2dSprite", ("collection", "_spriteId")),
     ("tk2dTileMap", ("width", "height", "partitionSizeX")),
+    ("CustomSceneManager", ("musicCue", "atmosCue")),
     ("CustomSceneManager", ("musicCue",)),
+    ("UnMaggotRegion", ("surfaceWater", "maggotRegion")),
+    ("MaggotRegion", ("surfaceWater", "maggotKillEffect")),
+    ("SurfaceWaterRegion", ("flowSpeed", "useSpaAnims")),
     ("SurfaceWaterRegion", ("flowSpeed",)),
+    ("BattleScene", ("waves", "camLocks")),
+    ("BattleWave", ("remainingEnemyToEnd", "activateEnemiesOnStart")),
+    ("HealthManager", ("hp", "enemyType", "invincible")),
+    ("DeactivateIfPlayerdataFalse", ("boolName", "objectToDeactivate")),
     ("tk2dSpriteCollectionData", ("spriteDefinitions",)),
     ("tk2dSpriteAnimation", ("clips",)),
 )
@@ -143,55 +154,63 @@ class UnityScene:
         transforms = {}
         for obj in gos:
             try:
-                d = obj.parse_as_dict()
-            except Exception as e:
+                try:
+                    d = obj.parse_as_dict()
+                except Exception as e:
+                    self.stats["go_unreadable"] += 1
+                    LOG.debug("      GameObject %s unreadable: %s", okey(obj), e)
+                    continue
+                gk = okey(obj)
+                node = Node(gk, d.get("m_Name", ""), d.get("m_Layer", 0), d.get("m_Tag", 0), bool(d.get("m_IsActive", 1)))
+                for entry in d.get("m_Component") or []:
+                    p = entry.get("component") if isinstance(entry, dict) else (entry[1] if isinstance(entry, (list, tuple)) and len(entry) == 2 else None)
+                    co = deref(p, obj.assets_file)
+                    if co is None:
+                        self.stats["component_unresolved"] += 1
+                        continue
+                    t = co.type.name
+                    ck = okey(co)
+                    if t in ("Transform", "RectTransform"):
+                        tr_to_go[ck] = gk
+                        transforms[gk] = co
+                        continue
+                    script = self.script_name(co) if t == "MonoBehaviour" else ""
+                    c = Comp(t, script, loader=self._loader(co), key=ck, handle=co)
+                    if t == "MonoBehaviour" and not script and co.byte_size <= MAX_UNKNOWN_MB_BYTES:
+                        if isinstance(c.data, dict):
+                            guess = classify_fields(c.data)
+                            if guess:
+                                c.script = self.alias.get(guess, guess)
+                                self.stats["script_from_fields"] += 1
+                    node.add(c)
+                    self.stats["components"] += 1
+                g.add(node)
+            except Exception as e:      # one odd GameObject must not cost the scene
                 self.stats["go_unreadable"] += 1
-                LOG.debug("      GameObject %s unreadable: %s", okey(obj), e)
-                continue
-            gk = okey(obj)
-            node = Node(gk, d.get("m_Name", ""), d.get("m_Layer", 0), d.get("m_Tag", 0), bool(d.get("m_IsActive", 1)))
-            for entry in d.get("m_Component") or []:
-                p = entry.get("component") if isinstance(entry, dict) else (entry[1] if isinstance(entry, (list, tuple)) and len(entry) == 2 else None)
-                co = deref(p, obj.assets_file)
-                if co is None:
-                    self.stats["component_unresolved"] += 1
-                    continue
-                t = co.type.name
-                ck = okey(co)
-                if t in ("Transform", "RectTransform"):
-                    tr_to_go[ck] = gk
-                    transforms[gk] = co
-                    continue
-                script = self.script_name(co) if t == "MonoBehaviour" else ""
-                c = Comp(t, script, loader=self._loader(co), key=ck, handle=co)
-                if t == "MonoBehaviour" and not script and co.byte_size <= MAX_UNKNOWN_MB_BYTES:
-                    if isinstance(c.data, dict):
-                        guess = classify_fields(c.data)
-                        if guess:
-                            c.script = self.alias.get(guess, guess)
-                            self.stats["script_from_fields"] += 1
-                node.add(c)
-                self.stats["components"] += 1
-            g.add(node)
+                LOG.debug("      GameObject %s failed: %s: %s", okey(obj), type(e).__name__, e)
         for gk, tobj in transforms.items():
-            node = g.nodes.get(gk)
-            if node is None:
-                continue
             try:
-                t = tobj.parse_as_dict()
+                node = g.nodes.get(gk)
+                if node is None:
+                    continue
+                try:
+                    t = tobj.parse_as_dict()
+                except Exception as e:
+                    self.stats["transform_unreadable"] += 1
+                    LOG.debug("      Transform of %s unreadable: %s", gk, e)
+                    continue
+                from .geom import vec
+                node.pos = vec(t.get("m_LocalPosition"), "xyz")
+                node.quat = vec(t.get("m_LocalRotation"), "xyzw")
+                if node.quat == (0.0, 0.0, 0.0, 0.0):
+                    node.quat = (0.0, 0.0, 0.0, 1.0)
+                node.scale = vec(t.get("m_LocalScale"), "xyz", 1.0)
+                fo = deref(t.get("m_Father"), tobj.assets_file)
+                if fo is not None:
+                    node.parent = tr_to_go.get(okey(fo))
             except Exception as e:
                 self.stats["transform_unreadable"] += 1
-                LOG.debug("      Transform of %s unreadable: %s", gk, e)
-                continue
-            from .geom import vec
-            node.pos = vec(t.get("m_LocalPosition"), "xyz")
-            node.quat = vec(t.get("m_LocalRotation"), "xyzw")
-            if node.quat == (0.0, 0.0, 0.0, 0.0):
-                node.quat = (0.0, 0.0, 0.0, 1.0)
-            node.scale = vec(t.get("m_LocalScale"), "xyz", 1.0)
-            fo = deref(t.get("m_Father"), tobj.assets_file)
-            if fo is not None:
-                node.parent = tr_to_go.get(okey(fo))
+                LOG.debug("      Transform of %s failed: %s: %s", gk, type(e).__name__, e)
         missing_tr = sum(1 for k in g.nodes if k not in transforms)
         if missing_tr:
             self.stats["go_without_transform"] += missing_tr

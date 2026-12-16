@@ -45,7 +45,27 @@ s mapou Silksongu; místnosti nepropojené se vstupem jsou v samostatné řadě 
 
 ## Nastavení
 
-`%USERPROFILE%\AppData\LocalLow\Team Cherry\Hollow Knight\BilewaterMod.GlobalSettings.json` (vznikne po prvním spuštění):
+### Ve hře
+
+**Možnosti → Mods → Bilewater Options** (anglicky, písmo HK nemá všechna česká písmena). Změna se projeví hned
+a hned se i uloží:
+
+| Položka | Hodnoty | Kdy se projeví |
+|---|---|---|
+| Enemy HP | 50 % – 200 % | u nepřátel, kteří se objeví od teď (další místnost) |
+| Boss HP | 50 % – 200 % | při dalším objevení bosse |
+| Map without map item | Off / On | mapa Bilewater i bez koupené mapy (výchozí On) |
+| Debug log | Off / On | hned (podrobný log do `ModLog.txt`) |
+| Debug tools | Off / On | ladicí překryv a warp mezi místnostmi |
+| Waterways door | Auto / Custom x, y | volba **Auto** smaže ruční pozici dveří (při příštím načtení Waterways) |
+| Pack | jen ke čtení | stav packu: `OK, N rooms` / `Missing` / `N errors` (detail pod položkou a v `ModLog.txt`) |
+
+Ručně zadaná hodnota HP (např. 3.0 v JSONu) se v menu objeví jako další volba a nepřepíše se, dokud ji nezměníš.
+
+### Soubor
+
+`%USERPROFILE%\AppData\LocalLow\Team Cherry\Hollow Knight\BilewaterMod.GlobalSettings.json` (vznikne po prvním
+ukončení hry nebo první změně v menu). Soubor upravuj jen při vypnuté hře – při ukončení ho hra přepíše:
 
 | Klíč | Význam |
 |---|---|
@@ -53,7 +73,9 @@ s mapou Silksongu; místnosti nepropojené se vstupem jsou v samostatné řadě 
 | `WaterwaysScene`, `WaterwaysDoorX/Y` | Kde jsou dveře (NaN = automaticky) |
 | `EntryScene`, `EntryGate` | Do které místnosti / brány dveře vedou |
 | `EnemyHpScale`, `BossHpScale` | Násobič HP (1.0 = jako v Silksongu) |
+| `MapWithoutMapItem` | Mapa Bilewater i bez mapy z obchodu (`true`) |
 | `DebugLog` | Podrobný log do `ModLog.txt` |
+| `DebugTools` | Ladicí nástroje ve hře |
 
 ## Stav a známá rizika – čti prosím
 
@@ -77,3 +99,18 @@ nemá v tomhle prostředí HK ani Silksong. Nejpravděpodobnější místa, kde 
 - `docs/SPEC.md` – architektura a formát level packu; `docs/REVIEW_*.md` – nalezené a opravené chyby.
 
 Hollow Knight a Hollow Knight: Silksong © Team Cherry. Neoficiální fanouškovský mod.
+
+## Ladicí nástroje
+
+Pro testování s vlastním packem: v `Bilewater.GlobalSettings.json` nastav `"DebugTools": true` (nebo zapni volbu
+v nastavení modu). Funguje to hned, bez restartu hry. Klávesy:
+
+- **F6** – zobrazí kolize místnosti podle barev: terén bílý, bodce červené, poškození oranžové, červi žlutozelení,
+  voda azurová, kamera fialová. Dále brány s názvem a cílem, body hazard respawnu, nepřátele s typem a HP, a vlevo
+  nahoře pozici postavy. Kdyby čáry neseděly na místnosti, zkus **Shift+F6**.
+- **F7** – menu pro přesun do libovolné místnosti Bilewateru (myší, nebo PageUp/PageDown a Enter).
+- **F8** – zapíše `Bilewater_debug.txt` do stejné složky jako `ModLog.txt`. **Tenhle soubor nám prosím pošli**
+  spolu s `ModLog.txt`.
+- **F9** – nesmrtelnost, jen v místnostech Bilewateru. Po odchodu se sama vypne a do uložené hry se nikdy nezapíše.
+
+Podrobnosti najdeš v `docs/DEBUG.md`.

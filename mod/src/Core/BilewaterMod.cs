@@ -11,7 +11,7 @@ using BwLog = Bilewater.Core.Log;
 
 namespace Bilewater.Core
 {
-    public class BilewaterMod : Mod, ILocalSettings<SaveData>, IGlobalSettings<GlobalSettings>
+    public class BilewaterMod : Mod, ILocalSettings<SaveData>, IGlobalSettings<GlobalSettings>, IMenuMod
     {
         public const string Version = "0.1.0";
 
@@ -40,6 +40,10 @@ namespace Bilewater.Core
         public void OnLoadGlobal(GlobalSettings s) { GS = s ?? new GlobalSettings(); Sanitize(GS); }
         public GlobalSettings OnSaveGlobal() { return GS; }
 
+        // ---- options page (Options > Mods > Bilewater), see ModMenu.cs ----
+        public bool ToggleButtonInsideMenu { get { return false; } }
+        public List<IMenuMod.MenuEntry> GetMenuData(IMenuMod.MenuEntry? toggleButtonEntry) { return ModMenu.Build(toggleButtonEntry); }
+
         private static void Sanitize(GlobalSettings g)
         {
             if (g.PackPath == null) g.PackPath = "";
@@ -48,8 +52,9 @@ namespace Bilewater.Core
             if (string.IsNullOrEmpty(g.WaterwaysScene)) g.WaterwaysScene = "Waterways_01";
             if (float.IsInfinity(g.WaterwaysDoorX)) g.WaterwaysDoorX = float.NaN;
             if (float.IsInfinity(g.WaterwaysDoorY)) g.WaterwaysDoorY = float.NaN;
-            if (float.IsNaN(g.EnemyHpScale) || g.EnemyHpScale <= 0f) g.EnemyHpScale = 1f;
-            if (float.IsNaN(g.BossHpScale) || g.BossHpScale <= 0f) g.BossHpScale = 1f;
+            // CleanScale also rejects +Infinity (a hand-edited 1e39 parses as Infinity): HP would round to int.MinValue.
+            g.EnemyHpScale = ModMenuLogic.CleanScale(g.EnemyHpScale);
+            g.BossHpScale = ModMenuLogic.CleanScale(g.BossHpScale);
         }
 
         public static string DefaultPackPath()
@@ -134,11 +139,20 @@ namespace Bilewater.Core
                 ModHooks.NewGameHook += OnNewGame;
 
                 EnsurePack();
+                // Debug tools first: the F8 report is most useful exactly when the pack is broken. Null-safe for Pack/Plan.
+                try { Bilewater.World.DebugTools.Register(); }
+                catch (Exception e) { BwLog.Error("DebugTools.Register", e); }
                 if (!PackOk) return;
 
                 ActorLibrary.PackRoot = Pack.Root;
                 EnemyBase.HpScale = GS.EnemyHpScale;
 
+                // Visuals first among the RoomBuilt subscribers: it maps lvl.Sprites to the children of "Sprites" by
+                // position in the list, and the trap handler (TrapSystem) re-parents the sprites it claims out of that
+                // folder. Run after the traps, those sprites kept their raw Silksong sortingOrder (drawn in front of
+                // or behind the hero at random) and same-named PNGs could be paired with the wrong SpriteData.
+                try { Bilewater.World.Visuals.Install(); }
+                catch (Exception e) { BwLog.Error("Visuals.Install", e); }
                 try { Bilewater.Enemies.EnemyCatalog.RegisterAll(); }
                 catch (Exception e) { BwLog.Error("EnemyCatalog.RegisterAll", e); }
                 try { Bilewater.Boss.BossCatalog.RegisterAll(); }
@@ -147,8 +161,6 @@ namespace Bilewater.Core
                 catch (Exception e) { BwLog.Error("PhantomCatalog.RegisterAll", e); }
                 try { Bilewater.World.TrapSystem.Register(); }
                 catch (Exception e) { BwLog.Error("TrapSystem.Register", e); }
-                try { Bilewater.World.DebugTools.Register(); }
-                catch (Exception e) { BwLog.Error("DebugTools.Register", e); }
 
                 CustomSceneLoader.SceneManagerDonor = Get(preloads, Ww, "_SceneManager") ?? Get(preloads, Tut, "_SceneManager");
                 CustomSceneLoader.ManagersDonor = Get(preloads, Tut, "_Managers");

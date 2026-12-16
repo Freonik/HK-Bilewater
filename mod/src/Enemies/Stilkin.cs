@@ -21,7 +21,9 @@ namespace Bilewater.Enemies
         private const float RecoilBack = 5f, RecoilUp = 10f;
 
         // TUNE
-        private const float AttackRange = 15f;      // TUNE: "Attack Range" collider size unknown
+        // "Attack Range" detector (scene dump): box 25.75 x 9.87 at (0, -0.70) from the pivot, which sits 1.25 u above
+        // the feet (body box 1.96 tall, offset -0.27). No line-of-sight test in the FSM.
+        private const float AttackRangeW = 25.75f, AttackRangeH = 9.87f, AttackRangeOffY = -0.70f + 1.25f;
         private const float ReshootAnticTime = 0.3f; // TUNE: "Reshoot Antic" length unknown
         private const float AfterShotTime = 0.2f;   // TUNE: pause after each shot (gravity on, recoil drift)
         private const float DartGravity = 18f;      // TUNE: vial arc (u/s^2); not in research
@@ -33,8 +35,10 @@ namespace Bilewater.Enemies
         private static readonly string[] ClipReshoot = { "Reshoot Antic", "Spit Antic", "Antic", "Idle" };
         private static readonly string[] ClipSpit = { "Spit", "Shoot", "Attack", "Idle" };
 
-        public static readonly Vector2 Size = new Vector2(1.0f, 1.6f); // TUNE
+        public static readonly Vector2 Size = new Vector2(1.74f, 1.96f); // scene dump: body box 1.736 x 1.955
         public static readonly Color PlaceholderColor = new Color(0.35f, 0.5f, 0.3f, 1f);
+
+        protected override float ArtPivotAboveFeet { get { return 1.25f; } } // box offset -0.27, height 1.96
 
         public static EnemyBase Create(Bilewater.Pack.EnemySpawn spawn)
         {
@@ -43,7 +47,8 @@ namespace Bilewater.Enemies
 
         protected override bool CanAttack()
         {
-            return CanSeeHero(AttackRange);
+            if (!HeroActive) return false;
+            return EnemyMath.InBox(DxToHero, DyToHero, AttackRangeW, AttackRangeH, 0f, AttackRangeOffY);
         }
 
         protected override IEnumerator Attack()

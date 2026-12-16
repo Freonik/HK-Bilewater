@@ -1,5 +1,6 @@
-// Global settings (IGlobalSettings): <persistentDataPath>/Bilewater.GlobalSettings.json, loaded by the
-// Modding API in the Mod base constructor (before Initialize) and saved on quit.
+// Global settings (IGlobalSettings): <persistentDataPath>/BilewaterMod.GlobalSettings.json (file name = mod class name;
+// a copy next to Bilewater.dll overrides it), loaded by the Modding API in the Mod base constructor (before Initialize),
+// saved by the API on quit and by Core/ModMenu.cs right after a change in the in-game options page.
 namespace Bilewater.Core
 {
     public class GlobalSettings
@@ -22,5 +23,8 @@ namespace Bilewater.Core
         public bool DebugLog = false;
         /// <summary>In-game debug overlay + room warp (see World/DebugTools.cs).</summary>
         public bool DebugTools = false;
+        /// <summary>Open the Bilewater map with the quick map button even when the save has no map item (PlayerData.hasMap
+        /// false). Read by World/MapView.cs (see docs/CONTRACT_REQUESTS.md). Missing in old JSON files -> stays true.</summary>
+        public bool MapWithoutMapItem = true;
     }
 }

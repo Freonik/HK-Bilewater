@@ -5,6 +5,7 @@ import re
 
 from . import geom
 from .log import LOG, REPORT
+from .pack import sanitize_floats
 from .sprites import PngWriter
 from .unity_reader import deref, okey
 
@@ -106,12 +107,41 @@ def export_library(resolver, lib_obj, actor_name, out_dir, scale=1.0, max_frames
             except OSError:
                 pass
     with open(os.path.join(out_dir, "actor.json"), "w", encoding="utf-8") as fh:
-        json.dump({"name": actor_name, "clips": clips}, fh, indent=1)
+        data = {"name": actor_name, "clips": clips}
+        sanitize_floats(data)                # NaN/Infinity (e.g. a zero scale) would break the JSON contract
+        json.dump(data, fh, indent=1)
     return len(clips), nframes
 
 
-def export_actor(graph, resolver, nid, actor_name, actors_root, done, extras=True):
-    """Export the actor of enemy node nid (and, optionally, animated projectile/effect children)."""
+def add_sounds(graph, resolver, nid, actor_name, out_dir, decode=None):
+    """Sound effects of the actor (audio.export_actor_sounds) -> actors/<Actor>/sfx/*.wav + actor.json 'sounds'.
+    Best effort: any failure is a warning and leaves actor.json without sounds."""
+    from . import audio
+    path = os.path.join(out_dir, "actor.json")
+    try:
+        sounds = audio.export_actor_sounds(graph, resolver, nid, out_dir, decode=decode)
+    except Exception as e:
+        REPORT.warn(f"sounds of {actor_name!r} failed: {type(e).__name__}: {str(e)[:160]}", once_key="sfx-actor")
+        sounds = {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    if sounds:
+        data["sounds"] = dict(sorted(sounds.items()))
+    else:
+        data.pop("sounds", None)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1)
+    if sounds:
+        REPORT.count("actor_sounds", len(sounds))
+    return sounds
+
+
+def export_actor(graph, resolver, nid, actor_name, actors_root, done, extras=True, sounds=True, decode=None):
+    """Export the actor of enemy node nid (and, optionally, animated projectile/effect children).
+    sounds: also export its sound effects (actors/<Actor>/sfx/<key>.wav, ActorData.sounds)."""
     results = []
     if actor_name in done:
         return results
@@ -131,6 +161,8 @@ def export_actor(graph, resolver, nid, actor_name, actors_root, done, extras=Tru
         done.add(actor_name)
         results.append((actor_name, nc, nf))
         LOG.info("    actor %-28s %3d clips %4d frames", actor_name, nc, nf)
+        if sounds:
+            add_sounds(graph, resolver, nid, actor_name, out, decode)
     if extras:
         seen_libs = {okey(lo)}
         for d in graph.descendants(nid):

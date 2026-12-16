@@ -240,3 +240,230 @@ def search_cue_bundles(index, env_factory, names_exact=BOSS_CUE_EXACT, hint=BOSS
             if best[0] is None and hint.search(n) and mb_script(o) == "MusicCue":
                 best = (n, o, env)
     return best
+
+
+# ------------------------------------------------------------------------------------------------ actor sound effects
+# Best effort: every AudioClip reachable from the actor's components (AudioSource.m_audioClip, PlayMakerFSM action
+# parameters and variables, Silksong AudioEvent / RandomAudioClipTable fields, ...) is collected with a "context":
+# the dict keys and the 'name' strings (FSM state names, ScriptableObject names) on the way to it, plus the node and
+# clip names. The context picks a key (SOUND_KEYS, first match wins); the rest keep a key made from the clip name.
+SOUND_KEYS = (
+    ("death", re.compile(r"death|\bdie\b|dying|\bdead\b|\bkill(ed)?\b|burst|explode|pop\b", re.I)),
+    ("roar", re.compile(r"roar|scream|shriek|shout|yell|howl|battle ?cry|taunt", re.I)),
+    ("spit", re.compile(r"spit|vomit|puke|shoot|\bshot\b|fire(ball)?|projectile|bullet|blob|glob", re.I)),
+    ("hit", re.compile(r"\bhit\b|hurt|damage|pain|\bimpact\b|stun|flinch|invincible|block", re.I)),
+    ("attack", re.compile(r"attack|slash|swipe|lunge|charge|bite|strike|stab|swing|slam|smash|dive|pounce|grab|swallow|suck", re.I)),
+    ("jump", re.compile(r"jump|leap|hop\b|launch", re.I)),
+    ("land", re.compile(r"\bland(ing)?\b|thud", re.I)),
+    ("splash", re.compile(r"splash|swim|water|submerge|emerge|surface|bubble|plop", re.I)),
+    ("step", re.compile(r"step|foot|walk|run\b|crawl|scuttle", re.I)),
+    ("alert", re.compile(r"alert|notice|startle|wake|spot", re.I)),
+    ("idle", re.compile(r"idle|ambient|buzz|loop|fly\b|wing|flap|hum\b|breath|growl|chatter", re.I)),
+)
+GENERIC_CONTEXT = {"clip", "clips", "audioclip", "audio", "m_audioclip", "value", "obj", "objectparams",
+                   "unityobjectparams", "fsm", "states", "actiondata", "fsmvariables", "objectvariables", "data",
+                   "variants", "array", "m_name", "name", "fsmobjectparams", "fsmobject", "monobehaviour", "playmakerfsm",
+                   "audiosource", "m_audioclip"}
+MAX_SOUNDS = 16          # per actor
+MAX_VARIANTS = 4         # death, death_2, death_3, death_4
+MAX_SECONDS = 12.0       # longer clips are music/ambience loops, not effects
+MAX_DEREF = 400          # PPtrs followed per actor (ScriptableObject tables included)
+SKIP_PPTR_KEYS = {"m_GameObject", "m_Script", "m_Father", "m_Children", "m_PrefabInstance", "m_PrefabAsset",
+                  "m_CorrespondingSourceObject", "m_PrefabParentObject", "m_PrefabInternal", "m_Material",
+                  "m_Materials", "m_Sprite", "m_Mesh", "collection", "library", "spriteCollection"}
+_KEY_SAFE_RE = re.compile(r"[^a-z0-9_]+")
+_CAMEL_RE = re.compile(r"(?<=[a-z])(?=[A-Z])")
+_SEP_RE = re.compile(r"[_\-.\d]+")
+
+
+def walk_pptrs_ctx(value, ctx=(), depth=0):
+    """Yield (pptr, context tuple) for every PPtr in a parsed typetree value. Context = dict keys and 'name'/'m_Name'
+    string values along the way (FSM state names, action names, table names)."""
+    if depth > 40:
+        return
+    if isinstance(value, dict):
+        if "m_PathID" in value and "m_FileID" in value and len(value) <= 3:
+            if value.get("m_PathID"):
+                yield value, ctx
+            return
+        here = ctx
+        for nk in ("name", "m_Name", "stateName", "eventName"):
+            nv = value.get(nk)
+            if isinstance(nv, str) and nv:
+                here = here + (nv,)
+        for k, v in value.items():
+            if k in SKIP_PPTR_KEYS:
+                continue
+            if isinstance(v, (dict, list, tuple)):
+                yield from walk_pptrs_ctx(v, here + (str(k),), depth + 1)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from walk_pptrs_ctx(v, ctx, depth + 1)
+
+
+def classify_sound(words):
+    """Context words (iterable of str) -> sound key, or None. Specific words first: the clip's own name decides
+    before field/state names (callers pass the clip name first)."""
+    for w in words:
+        w = _CAMEL_RE.sub(" ", w or "")
+        w = _SEP_RE.sub(" ", w)                      # Silksong clip names: enemy_hit_01, HitReaction
+        for key, rx in SOUND_KEYS:
+            if rx.search(w):
+                return key
+    return None
+
+
+# Windows device names: "con.wav", "aux.wav", "com1.wav" ... cannot be created as files
+_WIN_RESERVED = {"con", "prn", "aux", "nul"} | {f"com{i}" for i in range(10)} | {f"lpt{i}" for i in range(10)}
+
+
+def sanitize_key(name):
+    k = (_KEY_SAFE_RE.sub("_", (name or "").lower()).strip("_") or "sound")[:40]
+    return k + "_" if k in _WIN_RESERVED else k
+
+
+def collect_actor_clips(graph, resolver, nid, max_deref=MAX_DEREF):
+    """[(AudioClip ObjectReader, context words)] reachable from node nid and its descendants (unique clips, in
+    discovery order). Follows PPtrs into ScriptableObjects (MonoBehaviours without a GameObject) one level deep."""
+    found, seen_clip, seen_obj, seen_ptr = [], set(), set(), set()
+    budget = [max_deref]
+    okey_ = _okey()
+
+    def visit(p, comp_or_obj, ctx, depth, owner_is_obj):
+        owner_file = comp_or_obj.assets_file if owner_is_obj else getattr(getattr(comp_or_obj, "handle", None), "assets_file", None)
+        pk = (getattr(owner_file, "name", id(owner_file)), int(p.get("m_FileID", 0) or 0), int(p.get("m_PathID", 0) or 0))
+        if pk in seen_ptr or budget[0] <= 0:
+            return
+        seen_ptr.add(pk)
+        budget[0] -= 1
+        o = deref(p, comp_or_obj.assets_file) if owner_is_obj else resolver.obj(p, comp_or_obj)
+        if o is None:
+            return
+        k = okey_(o)
+        tname = o.type.name
+        if tname == "AudioClip":
+            if k not in seen_clip:
+                seen_clip.add(k)
+                found.append((o, ctx))
+            return
+        if tname != "MonoBehaviour" or depth >= 2 or k in seen_obj:
+            return
+        seen_obj.add(k)
+        try:
+            d = o.parse_as_dict()
+        except Exception:
+            return
+        if not isinstance(d, dict):
+            return
+        go = d.get("m_GameObject")
+        if isinstance(go, dict) and go.get("m_PathID"):
+            return                              # a component of some GameObject, not a sound table
+        name = d.get("m_Name") or ""
+        for p2, c2 in walk_pptrs_ctx(d, ctx + ((name,) if name else ())):
+            visit(p2, o, c2, depth + 1, True)
+
+    for a in [nid] + list(graph.descendants(nid)):
+        node = graph.nodes[a]
+        for c in node.comps:
+            if c.type not in ("MonoBehaviour", "AudioSource"):
+                continue
+            d = c.data
+            if not isinstance(d, dict):
+                continue
+            base = (node.name, c.script or c.type)
+            for p, ctx in walk_pptrs_ctx(d, base):
+                visit(p, c, ctx, 0, False)
+    return found
+
+
+def _okey():
+    from .unity_reader import okey as k
+    return k
+
+
+def _clip_name(o):
+    try:
+        n = o.peek_name()
+        if n:
+            return n
+    except Exception:
+        pass
+    try:
+        return o.parse_as_object().m_Name or ""
+    except Exception:
+        return ""
+
+
+def select_sounds(cands, max_sounds=MAX_SOUNDS, max_variants=MAX_VARIANTS):
+    """[(clip, clip_name, context words)] -> [(key, clip)]. Context is searched most-specific first: clip name,
+    then the innermost context word outwards. Classified clips get key, key_2, ... (max_variants); unclassified ones
+    keep a key from their clip name. Classified keys come first; the total is capped at max_sounds."""
+    keyed, other, per_key, used = [], [], {}, set()
+    for clip, cname, ctx in cands:
+        words = [cname] + [w for w in reversed(list(ctx)) if w and w.lower() not in GENERIC_CONTEXT]
+        key = classify_sound(words)
+        if key is None:
+            other.append((clip, cname))
+            continue
+        n = per_key.get(key, 0)
+        if n >= max_variants:
+            continue
+        per_key[key] = n + 1
+        k = key if n == 0 else f"{key}_{n + 1}"
+        used.add(k)
+        keyed.append((k, clip))
+    out = keyed[:max_sounds]
+    for clip, cname in other:
+        if len(out) >= max_sounds:
+            break
+        k = sanitize_key(cname)
+        base, i = k, 2
+        while k in used:
+            k = f"{base}_{i}"
+            i += 1
+        used.add(k)
+        out.append((k, clip))
+    return out
+
+
+def export_actor_sounds(graph, resolver, nid, out_dir, decode=None):
+    """Writes <out_dir>/sfx/<key>.wav for the actor of node nid and returns {key: 'sfx/<key>.wav'}.
+    decode(clip) -> (int16 samples [frames, ch], rate); default: first FMOD subsound via clip_tracks."""
+    import os
+    decode = decode or (lambda c: clip_tracks(c)[0])
+    cands = [(o, _clip_name(o), ctx) for o, ctx in collect_actor_clips(graph, resolver, nid)]
+    if not cands:
+        return {}
+    chosen = select_sounds(cands)
+    sfx_dir = os.path.join(out_dir, "sfx")
+    sounds, done = {}, {}
+    for key, clip in chosen:
+        ck = _okey()(clip)
+        if ck in done:                               # same clip under two keys: one file
+            sounds[key] = done[ck]
+            continue
+        try:
+            samples, rate = decode(clip)
+        except Exception as e:
+            REPORT.warn(f"sound {_clip_name(clip)!r} not decodable: {type(e).__name__}: {str(e)[:120]}",
+                        once_key="sfx-decode")
+            continue
+        if samples is None or len(samples) == 0 or len(samples) > MAX_SECONDS * rate:
+            continue
+        os.makedirs(sfx_dir, exist_ok=True)
+        fname = key + ".wav"
+        with open(os.path.join(sfx_dir, fname), "wb") as fh:
+            fh.write(write_wav(samples, rate))
+        sounds[key] = "sfx/" + fname
+        done[ck] = sounds[key]
+    if os.path.isdir(sfx_dir):                        # stale files of an earlier run
+        keep = {v.split("/", 1)[1] for v in sounds.values()}
+        for f in os.listdir(sfx_dir):
+            if f.lower().endswith(".wav") and f not in keep:
+                try:
+                    os.remove(os.path.join(sfx_dir, f))
+                except OSError:
+                    pass
+    if sounds:
+        LOG.info("      %d sounds: %s", len(sounds), ", ".join(sorted(sounds)))
+    return sounds

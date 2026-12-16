@@ -141,6 +141,14 @@ namespace Bilewater.Core
             {
                 if (s == null || string.IsNullOrEmpty(s.Png) || !Finite(s.X) || !Finite(s.Y) || !Finite(s.Z)) { badSprites++; continue; }
                 if (!File.Exists(Path.Combine(dir, s.Png))) { missing++; if (firstMissing == null) firstMissing = s.Png; continue; }
+                // Python's json writes NaN/Infinity literals, which Json.NET accepts: a NaN scale/rotation puts the
+                // renderer at an invalid AABB (Unity error every frame), a NaN ppu/pivot breaks Sprite.Create.
+                if (!Finite(s.Sx)) s.Sx = 1f;
+                if (!Finite(s.Sy)) s.Sy = 1f;
+                if (!Finite(s.Rot)) s.Rot = 0f;
+                if (!Finite(s.Ppu) || s.Ppu <= 0f) s.Ppu = 64f;
+                if (!Finite(s.PivotX)) s.PivotX = 0.5f;
+                if (!Finite(s.PivotY)) s.PivotY = 0.5f;
                 sprites.Add(s);
             }
             lvl.Sprites = sprites;

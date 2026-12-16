@@ -113,6 +113,29 @@ namespace Bilewater.Enemies
             return false;
         }
 
+        /// <summary>Points on the surfaces of the room's water areas (clean or maggot) with |x - near.x| &lt;= rangeX and
+        /// |y - near.y| &lt;= rangeY, sampled every `step` units (ENEMY-FIDELITY: Stilkin hide spots). Points whose
+        /// surface is covered by terrain (no open air 0.6 u above) are skipped.</summary>
+        public static void WaterSurfacePoints(Vector2 near, float rangeX, float rangeY, float step, List<Vector2> result)
+        {
+            Refresh();
+            for (int i = 0; i < water.Count; i++)
+            {
+                WaterArea a = water[i];
+                if (a.Bounds.xMax < near.x - rangeX || a.Bounds.xMin > near.x + rangeX) continue;
+                if (a.Bounds.yMax < near.y - rangeY - 1f || a.Bounds.yMin > near.y + rangeY + 1f) continue;
+                List<V2> pts = EnemyMath.SampleSurface(a.Xs, a.Ys, step, 0.75f);
+                for (int k = 0; k < pts.Count; k++)
+                {
+                    Vector2 p = new Vector2(pts[k].X, pts[k].Y);
+                    if (Mathf.Abs(p.x - near.x) > rangeX || Mathf.Abs(p.y - near.y) > rangeY) continue;
+                    if (Physics2D.OverlapPoint(p + new Vector2(0f, 0.6f), Bilewater.Actors.EnemyBase.TerrainMask) != null) continue;
+                    if (!Inside(a, p + new Vector2(0f, -0.3f))) continue;
+                    result.Add(p);
+                }
+            }
+        }
+
         /// <summary>Bounding box of the water area containing `p`, or (searching `searchDown` units below p) the first
         /// one found. The box top is used as the surface.</summary>
         public static bool FindWater(Vector2 p, float searchDown, out Rect bounds)

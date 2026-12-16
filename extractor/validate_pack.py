@@ -158,6 +158,16 @@ def validate_level(pack, scene, level, res, scene_gates):
             E.append(f"{ew}: wave must be >= -1")
         if not _within(e["x"], e["y"], w, h, 1.0):
             E.append(f"{ew}: enemy {e['type']!r} at ({e['x']}, {e['y']}) outside the room")
+    traps = level.get("traps")
+    for i, t in enumerate(traps if isinstance(traps, list) else []):
+        tw = f"{where} traps[{i}]"
+        # a wrongly typed trap field makes Newtonsoft reject the whole level.json
+        if not P.check_fields(t, P.TRAP, tw, E, W):
+            continue
+        if t["type"] not in P.TRAP_TYPES:
+            W.append(f"{tw}: unknown trap type {t['type']!r} (skipped by the mod)")
+        if not _within(t.get("x", 0.0), t.get("y", 0.0), w, h, max(w, h)):
+            W.append(f"{tw}: trap far outside the room at ({t.get('x')}, {t.get('y')})")
     b = level.get("boss")
     if b is not None and P.check_fields(b, P.ENEMY, where + " boss", E, W):
         if not _within(b["x"], b["y"], w, h, 1.0):
@@ -258,6 +268,11 @@ def validate(pack):
 
 
 def main(argv=None):
+    for st in (sys.stdout, sys.stderr):        # non-ASCII paths on a cp852/cp1250 console must not crash a print
+        try:
+            st.reconfigure(errors="backslashreplace")
+        except Exception:
+            pass
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument("pack")
     ap.add_argument("--strict", action="store_true", help="treat warnings as errors")

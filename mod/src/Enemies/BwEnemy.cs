@@ -53,8 +53,37 @@ namespace Bilewater.Enemies
         protected void GravityOff() { Body.gravityScale = 0f; }
         protected void GravityOn() { Body.gravityScale = baseGravity; }
 
+        /// <summary>Height of the Silksong GameObject pivot above the bottom of the body box (scene dump:
+        /// -(collider offset.y - size.y / 2)). Extracted art is anchored at that pivot (bwx/sprites.py: "pivot at the
+        /// sprite's local origin (the GameObject position)") while our body box stands on the root, so real art is
+        /// lifted by this much. Placeholder boxes are drawn from the root up and need no offset.</summary>
+        protected virtual float ArtPivotAboveFeet { get { return 0f; } }
+
+        /// <summary>Local position of the "Sprite" child when not rotated.</summary>
+        protected Vector2 ArtBase { get; private set; }
+
+        private void ApplyArtOffset()
+        {
+            bool realArt = Anim != null && Anim.Actor != null && !Anim.Actor.IsPlaceholder;
+            ArtBase = realArt ? new Vector2(0f, ArtPivotAboveFeet) : Vector2.zero;
+            if (Sprite != null) SpriteTf.localPosition = ArtBase;
+        }
+
+        /// <summary>Cosmetic sprite rotation about the body-box centre (not about the art pivot, which for placeholder
+        /// boxes is the bottom edge and would swing the picture off the hurtbox).</summary>
+        protected void SetSpriteAngle(float deg)
+        {
+            if (Sprite == null) return;
+            Quaternion q = Quaternion.Euler(0f, 0f, deg);
+            Vector2 c = Box != null ? Box.offset : Vector2.zero;
+            Vector2 rel = ArtBase - c;
+            SpriteTf.localRotation = q;
+            SpriteTf.localPosition = c + (Vector2)(q * rel);
+        }
+
         protected virtual void Start()
         {
+            ApplyArtOffset();
             Home = transform.position;
             StartCoroutine(Brain());
         }

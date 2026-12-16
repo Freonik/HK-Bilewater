@@ -161,6 +161,7 @@ namespace Bilewater.Actors
             Hp -= dmg;
             if (Damaged != null) Damaged(this, dmg);
             OnHit(hit, dmg);
+            try { Sfx.PlayPitched(gameObject.name, "hit", transform.position, 1f, 0.9f, 1.1f); } catch (Exception) { }
             if (Hp <= 0) Kill();
         }
 
@@ -177,6 +178,7 @@ namespace Bilewater.Actors
             StopAllCoroutines();
             if (Contact != null) { Contact.enabled = false; Contact.damageDealt = 0; } // HeroBox ignores .enabled
             if (HeroController.instance != null && Geo > 0) HeroController.instance.AddGeo(Geo);
+            try { Sfx.Play(gameObject.name, "death", transform.position); } catch (Exception) { }
             OnDeath();
             if (Died != null) Died(this);
             StartCoroutine(DeathRoutine());

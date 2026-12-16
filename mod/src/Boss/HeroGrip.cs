@@ -25,13 +25,18 @@ namespace Bilewater.Boss
         public bool Captured { get; private set; }
         public bool RoarLocked { get; private set; }
         public bool Active { get { return Captured || RoarLocked; } }
+
+        /// <summary>The HeroGrip that currently holds the hero (Groal or Phantom), null when none. Together with
+        /// Enemies.PollywogGrip.Holder this makes every hold on the hero mutually exclusive: a second hold would save
+        /// the first one's NO_DAMAGE/hidden state as "previous" and restore it forever (REVIEW_WAVE2_B).</summary>
+        public static HeroGrip Holder { get; private set; }
         public float Since { get; private set; }
         private float heartbeat;
 
         private HeroController hero;
         private DamageMode prevDamageMode;
         private MeshRenderer heroRenderer;
-                private readonly List<Collider2D> disabledColliders = new List<Collider2D>();
+        private readonly List<Collider2D> disabledColliders = new List<Collider2D>();
 
         /// <summary>Call every frame from the coroutine that owns the hold.</summary>
         public void Beat() { heartbeat = Time.time; }
@@ -47,7 +52,8 @@ namespace Bilewater.Boss
         public static bool HeroFree(HeroController h)
         {
             return h != null && !h.cState.dead && !h.cState.transitioning && !h.cState.hazardDeath
-                   && !h.cState.hazardRespawning && !h.controlReqlinquished && h.acceptingInput;
+                   && !h.cState.hazardRespawning && !h.controlReqlinquished && h.acceptingInput
+                   && Bilewater.Enemies.PollywogGrip.Holder == null;
         }
 
         // =====================================================================================
@@ -56,9 +62,10 @@ namespace Bilewater.Boss
 
         public bool Capture(HeroController h)
         {
-            if (Active || !HeroFree(h)) return false;
+            if (Active || (Holder != null && Holder != this) || !HeroFree(h)) return false;
             hero = h;
             Captured = true;
+            Holder = this;
             Since = Time.time;
             heartbeat = Time.time;
             disabledColliders.Clear();
@@ -97,6 +104,7 @@ namespace Bilewater.Boss
         {
             if (!Captured) return;
             Captured = false;
+            if (Holder == this) Holder = null;
             HeroController h = hero;
             if (h == null) { disabledColliders.Clear(); return; }
             Try(() =>
@@ -141,9 +149,10 @@ namespace Bilewater.Boss
 
         public bool BeginRoarLock(HeroController h)
         {
-            if (Active || !HeroFree(h)) return false;
+            if (Active || (Holder != null && Holder != this) || !HeroFree(h)) return false;
             hero = h;
             RoarLocked = true;
+            Holder = this;
             Since = Time.time;
             heartbeat = Time.time;
             Try(() => hero.RelinquishControl(), "RelinquishControl (roar)");
@@ -164,6 +173,7 @@ namespace Bilewater.Boss
         {
             if (!RoarLocked) return;
             RoarLocked = false;
+            if (Holder == this) Holder = null;
             HeroController h = hero;
             if (h == null) return;
             bool dead = h.cState.dead; // REVIEW_AI: see Release

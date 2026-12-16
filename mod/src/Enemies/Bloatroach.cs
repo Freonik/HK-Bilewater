@@ -26,10 +26,12 @@ namespace Bilewater.Enemies
         private const float RecoverTime = 0.6f;
 
         // TUNE
-        private const float AttackRangeX = 13f;    // TUNE: "Attack Range" collider unknown; "long-range" cone
-        private const float AttackRangeY = 2.5f;   // TUNE: cannot hit directly above/below
-        private const float AboveRangeX = 2.5f;    // TUNE: "Above Range"
-        private const float AboveRangeY = 9f;      // TUNE
+        // Detectors (scene dump, 8 placements; ENEMY-FIDELITY). Offsets are relative to the body-box centre (the FSM
+        // pivot sits 0.31 u above it). "Attack Range Hero Detector" varies per placement (16.7-27.9 x 5.4-8.9);
+        // the most common one is 20.62 x 7.5 at (0, -0.41). "Above Range Hero Detector": 7.0 x 4.85 at (0, +2.49).
+        // CheckAlertRange has no line-of-sight test.
+        private const float AttackRangeW = 20.62f, AttackRangeH = 7.5f, AttackRangeOffY = -0.41f + 0.31f;
+        private const float AboveRangeW = 7f, AboveRangeH = 4.85f, AboveRangeOffY = 2.49f + 0.31f;
         private const float EvadeDecel = 0.9f;     // TUNE
         private const float EvadeTime = 0.45f;     // TUNE
         private const float DropletInterval = 0.06f; // TUNE: particle stream -> droplets
@@ -48,8 +50,10 @@ namespace Bilewater.Enemies
         private static readonly string[] ClipBelchEnd = { "Belch End", "Attack End", "Idle" };
         private static readonly string[] ClipEvade = { "Evade", "Shove", "Fly", "Idle" };
 
-        public static readonly Vector2 Size = new Vector2(2.4f, 1.8f); // TUNE
+        public static readonly Vector2 Size = new Vector2(3.01f, 3.34f); // scene dump: body box 3.013 x 3.344
         public static readonly Color PlaceholderColor = new Color(0.45f, 0.4f, 0.25f, 1f);
+
+        protected override float ArtPivotAboveFeet { get { return 1.98f; } } // box offset -0.31, height 3.34
 
         public static EnemyBase Create(Bilewater.Pack.EnemySpawn spawn)
         {
@@ -132,14 +136,14 @@ namespace Bilewater.Enemies
 
         private bool HeroAbove()
         {
-            float dy = DyToHero - Size.y * 0.5f;
-            return Mathf.Abs(DxToHero) <= AboveRangeX && dy > Size.y * 0.5f && dy <= AboveRangeY;
+            if (!HeroActive) return false;
+            return EnemyMath.InBox(HeroPos.x - Centre.x, HeroPos.y - Centre.y, AboveRangeW, AboveRangeH, 0f, AboveRangeOffY);
         }
 
         private bool HeroInAttackRange()
         {
-            float dy = HeroPos.y - Centre.y;
-            return Mathf.Abs(DxToHero) <= AttackRangeX && Mathf.Abs(dy) <= AttackRangeY && CanSeeHero(AttackRangeX + 2f);
+            if (!HeroActive) return false;
+            return EnemyMath.InBox(HeroPos.x - Centre.x, HeroPos.y - Centre.y, AttackRangeW, AttackRangeH, 0f, AttackRangeOffY);
         }
 
         private IEnumerator Evade()

@@ -17,6 +17,9 @@ namespace Bilewater.Core
         public bool gauntletDone;
         public bool groalDefeated;
         public bool rewardTaken;
+        /// <summary>Phantom (Exhaust Organ) defeated / Pale Ore reward given. Read and written by Boss/PhantomSave.cs.</summary>
+        public bool phantomDefeated;
+        public bool phantomRewardTaken;
         /// <summary>HK scene names ("BW_Shadow_01") of the Bilewater rooms entered in this save (map); missing in older saves.</summary>
         public HashSet<string> visitedRooms = new HashSet<string>();
 
