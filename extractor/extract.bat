@@ -35,13 +35,23 @@ if not defined PY (
   goto :fail
 )
 echo [Bilewater] Using %PY%
+rem UnityPy and its decoders ship prebuilt Windows packages only for Python 3.10 - 3.14.
+rem A newer Python would try to compile them and fail without Visual C++ Build Tools.
+%PY% -c "import sys; sys.exit(0 if sys.version_info[:2] <= (3,14) else 1)" >nul 2>nul
+if errorlevel 1 (
+  echo [Bilewater] Your Python is too new for the extractor ^(only 3.10 - 3.14 are supported^).
+  echo             Install Python 3.13 from https://www.python.org/downloads/windows/
+  echo             ^("Windows installer 64-bit", tick "Add python.exe to PATH"^). You can keep the newer one,
+  echo             this script picks 3.13 automatically. Then run extract.bat again.
+  goto :fail
+)
 
 set "VENV=%~dp0.venv"
 set "VPY=%~dp0.venv\Scripts\python.exe"
 rem A venv whose Python was uninstalled or upgraded is broken: rebuild it
 if exist "%VPY%" (
-  "%VPY%" -c "import sys" >nul 2>nul || (
-    echo [Bilewater] The virtual environment is broken ^(Python was updated?^) - recreating it...
+  "%VPY%" -c "import sys; sys.exit(0 if sys.version_info[:2] <= (3,14) else 1)" >nul 2>nul || (
+    echo [Bilewater] The virtual environment is broken or uses an unsupported Python - recreating it...
     rmdir /s /q "%VENV%"
   )
 )
