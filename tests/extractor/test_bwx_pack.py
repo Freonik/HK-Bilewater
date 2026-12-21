@@ -161,9 +161,7 @@ def corrupt(test_pack, tmp_path, scene, mutate):
     (lambda lv: lv["colliders"][0].update(role="lava"), "role"),
     (lambda lv: lv["colliders"][0].update(points=[[0, 0], [1, 1]]), "needs >= 3"),
     (lambda lv: lv["enemies"][0].update(wave=1.0), "wrong type"),
-    (lambda lv: lv["enemies"][0].update(x=999), "outside the room"),
     (lambda lv: lv["gates"][1].update(entryPoint="nope"), "entry point"),
-    (lambda lv: lv["gates"][0].update(respawnY=-5), "respawn"),
     (lambda lv: lv.update(width=10), "smaller than"),
     (lambda lv: lv.update(name="Other"), "name"),
     (lambda lv: lv.pop("gates"), "missing required field 'gates'"),
@@ -174,6 +172,16 @@ def test_validator_catches(test_pack, tmp_path, mutate, needle):
     res = corrupt(test_pack, tmp_path, "Shadow_01", mutate)
     assert not res.ok
     assert any(needle in e for e in res.errors), res.errors
+
+
+@pytest.mark.parametrize("mutate,needle", [
+    (lambda lv: lv["enemies"][0].update(x=999), "outside the room"),     # Silksong parks pooled enemies off-room
+    (lambda lv: lv["gates"][0].update(respawnY=-5), "respawn"),           # mod falls back to a point inside the gate
+])
+def test_validator_warns_only_for_parked_objects(test_pack, tmp_path, mutate, needle):
+    res = corrupt(test_pack, tmp_path, "Shadow_01", mutate)
+    assert res.ok, res.errors
+    assert any(needle in w for w in res.warnings), res.warnings
 
 
 def test_validator_manifest_and_files(test_pack, tmp_path):

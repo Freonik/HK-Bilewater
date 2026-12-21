@@ -74,6 +74,7 @@ namespace Bilewater.World
             try { nCols = BuildColliders(room, geometry.transform); }
             catch (Exception e) { Log.Error("Colliders of " + lvl.Name, e); }
 
+            Gates.RoomBounds = room.Bounds;
             // Gates last among the geometry: they must be root objects of the scene.
             foreach (GatePlan gp in info.Plan.Gates)
             {
@@ -85,13 +86,27 @@ namespace Bilewater.World
             catch (Exception e) { Log.Error("Springs of " + lvl.Name, e); }
 
             EnemyBase.HpScale = BilewaterMod.GS.EnemyHpScale > 0f ? BilewaterMod.GS.EnemyHpScale : 1f;
-            foreach (EnemySpawn es in lvl.Enemies)
+            int parkedSkipped = 0, parkedMoved = 0, poolIndex = 0;
+            foreach (EnemySpawn src in lvl.Enemies)
             {
-                if (es == null || es.Wave >= 0) continue; // wave >= 0: gauntlet, spawned by the boss code
-                if (IsBossEntry(lvl, es)) continue;      // the boss is spawned by the boss code
+                if (src == null || src.Wave >= 0) continue; // wave >= 0: gauntlet, spawned by the boss code
+                if (IsBossEntry(lvl, src)) continue;      // the boss is spawned by the boss code
+                EnemySpawn es = src;
+                if (!InsideRoom(room.Bounds, es.X, es.Y, 1f))
+                {
+                    // Silksong parks pooled enemies outside the room (first real extraction: pollywogs at (-50,10),
+                    // squits/stilkins at x < 0); its spawners move them in at run time. Pollywogs go into the
+                    // room's water, anything else parked is skipped instead of falling out of the world.
+                    es = IsPollywog(es.Type) ? PlaceInWater(room, es, poolIndex++) : null;
+                    if (es == null) { parkedSkipped++; continue; }
+                    parkedMoved++;
+                }
                 EnemyBase e = EnemyRegistry.Spawn(es); // logs and returns null on failure
                 if (e != null) room.Enemies.Add(e);
             }
+            if (parkedSkipped + parkedMoved > 0)
+                Log.Info(lvl.Name + ": " + parkedSkipped + " enemies parked outside the room skipped, " + parkedMoved
+                         + " pooled pollywogs placed in water.");
 
             Log.Info("Built " + info.Name + ": " + nSprites + " sprites, " + nCols + " colliders, " + room.Gates.Count + " gates, "
                      + room.Enemies.Count + " enemies, " + room.Springs.Count + " springs in "
@@ -105,6 +120,35 @@ namespace Bilewater.World
                     catch (Exception e) { Log.Error("RoomBuilt handler " + d.Method.DeclaringType + "." + d.Method.Name, e); }
                 }
             }
+        }
+
+        private static bool InsideRoom(Rect r, float x, float y, float margin)
+        {
+            return !float.IsNaN(x) && !float.IsNaN(y) && x >= r.xMin - margin && x <= r.xMax + margin
+                   && y >= r.yMin - margin && y <= r.yMax + margin;
+        }
+
+        private static bool IsPollywog(string type)
+        {
+            return type != null && type.IndexOf("Pollywog", StringComparison.OrdinalIgnoreCase) >= 0
+                   && type.IndexOf("Spawner", StringComparison.OrdinalIgnoreCase) < 0;
+        }
+
+        /// <summary>Copy of the spawn placed just under the surface of the room's (maggot) water, spread across the pools;
+        /// null when the room has no water.</summary>
+        private static EnemySpawn PlaceInWater(Room room, EnemySpawn es, int index)
+        {
+            List<Region> pools = new List<Region>();
+            foreach (Region r in room.Maggot) if (r != null && r.Box != null) pools.Add(r);
+            foreach (Region r in room.Water) if (r != null && r.Box != null) pools.Add(r);
+            if (pools.Count == 0) return null;
+            Region p = pools[index % pools.Count];
+            int round = index / pools.Count;
+            float frac = 0.2f + 0.6f * ((round * 0.618034f) % 1f);
+            float x = p.Box[0] + (p.Box[2] - p.Box[0]) * frac;
+            float y = Mathf.Max(p.Box[1], p.Box[3] - 0.6f);
+            return new EnemySpawn { Type = es.Type, Path = (es.Path ?? es.Type) + "#pool" + index, X = x, Y = y,
+                                    FacingRight = (index % 2) == 0, Wave = -1 };
         }
 
         private static bool IsBossEntry(LevelData lvl, EnemySpawn es)

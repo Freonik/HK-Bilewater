@@ -81,10 +81,21 @@ namespace Bilewater.World
             return bg;
         }
 
+        /// <summary>Bounds of the room being built (set by RoomBuilder before gates are created).</summary>
+        public static Rect RoomBounds = new Rect(float.MinValue / 4f, float.MinValue / 4f, float.MaxValue / 2f, float.MaxValue / 2f);
+
+        private static bool InRoom(float x, float y)
+        {
+            return x >= RoomBounds.xMin - 1f && x <= RoomBounds.xMax + 1f && y >= RoomBounds.yMin - 1f && y <= RoomBounds.yMax + 1f;
+        }
+
         private static Vector2 RespawnPoint(GatePlan gp)
         {
             GateData g = gp.Gate;
-            if (g.RespawnX != 0f || g.RespawnY != 0f) return new Vector2(g.RespawnX, g.RespawnY);
+            if ((g.RespawnX != 0f || g.RespawnY != 0f) && InRoom(g.RespawnX, g.RespawnY))
+                return new Vector2(g.RespawnX, g.RespawnY);
+            // A respawn marker outside the room (Shadow_22 top gates, first real extraction) would drop the hero
+            // out of the world: fall back to a point just inside the gate.
             float inward = Mathf.Max(2f, g.W * 0.5f + 1.5f);
             switch (gp.Position)
             {

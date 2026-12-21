@@ -197,7 +197,7 @@ def validate_level(pack, scene, level, res, scene_gates):
         if not _within(g["x"], g["y"], w, h, 3.0):
             E.append(f"{gw}: gate centre ({g['x']}, {g['y']}) outside the room")
         if not _within(g["respawnX"], g["respawnY"], w, h, 0.5):
-            E.append(f"{gw}: respawn ({g['respawnX']}, {g['respawnY']}) outside the room")
+            W.append(f"{gw}: respawn ({g['respawnX']}, {g['respawnY']}) outside the room (mod uses a point inside the gate)")
         elif terrain:
             rx, ry = g["respawnX"], g["respawnY"]
             if geom.inside_terrain(rx, ry, polys, list(loops.values())):
@@ -219,7 +219,7 @@ def validate_level(pack, scene, level, res, scene_gates):
         if e["wave"] < -1:
             E.append(f"{ew}: wave must be >= -1")
         if not _within(e["x"], e["y"], w, h, 1.0):
-            E.append(f"{ew}: enemy {e['type']!r} at ({e['x']}, {e['y']}) outside the room")
+            W.append(f"{ew}: enemy {e['type']!r} at ({e['x']}, {e['y']}) outside the room (parked by Silksong; the mod skips it or puts pollywogs in water)")
     traps = level.get("traps")
     for i, t in enumerate(traps if isinstance(traps, list) else []):
         tw = f"{where} traps[{i}]"
@@ -235,7 +235,7 @@ def validate_level(pack, scene, level, res, scene_gates):
         if not b["type"]:
             E.append(f"{where} boss: empty boss type (the mod drops the boss)")
         if not _within(b["x"], b["y"], w, h, 1.0):
-            E.append(f"{where} boss: at ({b['x']}, {b['y']}) outside the room")
+            W.append(f"{where} boss: at ({b['x']}, {b['y']}) outside the room (the boss code places it)")
 
 
 def validate_actor(pack, name, res):
