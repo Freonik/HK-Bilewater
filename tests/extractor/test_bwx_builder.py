@@ -437,6 +437,23 @@ def test_swamp_named_triggers_are_not_water_when_scripts_resolve():
     assert role["Surface Water Region"] == "maggot"                    # real water, Bilewater default
     assert rep.counts["-"]["water_name_hint_ignored"] == 3
 
+    # a breakable named like maggots (Shadow_18 "maggot_sack_break") is not maggot water either
+    s = G("Shadow_18")
+    s.node("ms", "maggot_sack_break", comps=[box(1, 1, trigger=True), mb("Breakable")])
+    # the standard Silksong water prefab carries MaggotRegion AND UnMaggotRegion: infested in Bilewater ...
+    s.node("w", "Surface Water Region", comps=[box(10, 3, trigger=True), mb("SurfaceWaterRegion"),
+                                               mb("MaggotRegion"), mb("UnMaggotRegion")])
+    lv, _, rep = s.build()
+    role = {c["path"]: c["role"] for c in lv["colliders"]}
+    assert role["maggot_sack_break"] == "other" and role["Surface Water Region"] == "maggot"
+    assert rep.counts["-"]["water_both_components_maggot"] == 1
+    # ... and clean outside Bilewater
+    s = G("Organ_01")
+    s.node("w", "Surface Water Region", comps=[box(10, 3, trigger=True), mb("SurfaceWaterRegion"),
+                                               mb("MaggotRegion"), mb("UnMaggotRegion")])
+    lv, _, _ = s.build()
+    assert lv["colliders"][0]["role"] == "water"
+
 
 def test_battle_scene_waves_list_wins_over_names():
     s = G("Shadow_18")

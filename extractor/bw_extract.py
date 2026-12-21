@@ -13,6 +13,7 @@ import argparse
 import collections
 import gc
 import os
+import re
 import shutil
 import sys
 import time
@@ -639,8 +640,9 @@ class Extractor:
         for n in g.nodes.values():
             scripts = [c.script or "<unresolved>" for c in n.comps if c.type == "MonoBehaviour"]
             cols = [c.type for c in n.comps if "Collider" in c.type]
+            has_cols = any("Collider" in c.type for c in n.comps)
             hit = (any(s_ in ("SurfaceWaterRegion",) + MAGGOT_SCRIPTS + UNMAGGOT_SCRIPTS for s_ in scripts)
-                   or n.layer in (4,) or WATER_RE.search(n.name))
+                   or (has_cols and (n.layer == 4 or WATER_RE.search(n.name) or re.search(r"maggot", n.name, re.I))))
             if not hit:
                 continue
             path = g.path(n.id)
@@ -649,9 +651,11 @@ class Extractor:
                 if c.type == "MonoBehaviour" and c.script in MAGGOT_SCRIPTS + UNMAGGOT_SCRIPTS and isinstance(c.data, dict):
                     sw = c.get("surfaceWater")
                     tgt = b.res.node_of(sw, c) if isinstance(sw, dict) and sw.get("m_PathID") else None
-                    extra += " %s{surfaceWater=%s, overrideActive=%s, forceSwampColour=%s}" % (
-                        c.script, g.path(tgt) if tgt is not None else None, c.get("overrideActive"),
-                        c.get("forceSwampColour"))
+                    flds = {k: v for k, v in c.data.items() if not k.startswith("m_")
+                            and isinstance(v, (bool, int, float, str))}
+                    extra += " %s{surfaceWater=%s, %s}" % (
+                        c.script, g.path(tgt) if tgt is not None else None,
+                        ", ".join(f"{k}={v}" for k, v in list(flds.items())[:12]))
             say("  water? %s | layer %s | scripts %s | colliders %s | -> %s%s", path, n.layer,
                 ",".join(scripts[:8]) or "-", ",".join(cols) or "-", decided.get(path, "(no collider exported)"), extra)
             shown += 1

@@ -13,7 +13,7 @@ namespace Bilewater.Core
 {
     public class BilewaterMod : Mod, ILocalSettings<SaveData>, IGlobalSettings<GlobalSettings>, IMenuMod
     {
-        public const string Version = "0.3.0";
+        public const string Version = "0.3.1";
 
         public static BilewaterMod Instance { get; private set; }
         /// <summary>Per-save data. Never null.</summary>

@@ -407,14 +407,23 @@ class LevelBuilder:
             self.rep.count("assume_hazardType_unknown")
             self.rep.warn(f"DamageHero with unknown hazardType {hti} -> damage", once_key=f"ht{hti}")
             return "damage", dmg, f"DamageHero hazardType {hti} (unknown)"
-        if n.has_script(*UNMAGGOT_SCRIPTS):
+        has_un, has_mag = n.has_script(*UNMAGGOT_SCRIPTS), n.has_script(*MAGGOT_SCRIPTS)
+        if has_un and has_mag:
+            # Real Silksong (first run, Shadow_01/02/18 + the hk-fsms scene dump): the standard "Surface Water Region"
+            # prefab carries SurfaceWaterRegion + MaggotRegion + UnMaggotRegion together, everywhere in the game.
+            # Which one is live is decided at run time (map zone). Bilewater water is infested -> maggot there.
+            role = self.o.water_default or ("maggot" if self.scene.lower().startswith("shadow") else "water")
+            self.rep.count(f"water_both_components_{role}")
+            return role, 1, f"MaggotRegion+UnMaggotRegion on one object -> {role} (scene)"
+        if has_un:
             return "water", 1, "UnMaggotRegion"
-        if n.has_script(*MAGGOT_SCRIPTS):
+        if has_mag:
             return "maggot", 1, "MaggotRegion"
         # With resolved scripts (real Silksong bundles carry typetrees) only the water components decide, plus the
         # Water layer when the name also says "water". Name hints alone matched "Swamp Bounce Pod",
         # "swamp_break_vine" and "Scene Appearance Region - Swamp" on the first real run (false maggot water).
-        resolved = not any(c.type == "MonoBehaviour" and not c.script for c in n.comps)
+        mbs = [c for c in n.comps if c.type == "MonoBehaviour"]
+        resolved = bool(mbs) and all(c.script for c in mbs)   # scripted object whose classes we know: trust them
         if n.has_script("SurfaceWaterRegion"):
             is_water = True
         elif resolved:
@@ -424,7 +433,10 @@ class LevelBuilder:
         else:
             is_water = n.layer in self.o.water_layers or bool(WATER_RE.search(n.name))
         if MAGGOT_RE.search(n.name) and not is_water:
-            return "maggot", 1, "name hint (maggot)"
+            if resolved:                                  # e.g. "maggot_sack_break" is a breakable, not water
+                self.rep.count("maggot_name_hint_ignored")
+            else:
+                return "maggot", 1, "name hint (maggot)"
         if is_water:
             role, why = self.water_kind(nid)
             return role, 1, why

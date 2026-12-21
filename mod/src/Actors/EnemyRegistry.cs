@@ -46,7 +46,20 @@ namespace Bilewater.Actors
             if (factories.TryGetValue(type, out f)) return f;
             string t = StripSuffix(type);
             if (t != type && factories.TryGetValue(t, out f)) return f;
+            // Silksong placement variants: "Swamp Muckman A", "Swamp Muckman Tall B" (Shadow_18 gauntlet, first real run)
+            string v = StripVariant(t);
+            if (v != t && factories.TryGetValue(v, out f)) return f;
             return null;
+        }
+
+        /// <summary>Removes one trailing single-letter variant token: "Swamp Muckman Tall B" -> "Swamp Muckman Tall".</summary>
+        public static string StripVariant(string name)
+        {
+            string t = name.Trim();
+            int sp = t.LastIndexOf(' ');
+            if (sp > 0 && sp == t.Length - 2 && char.IsLetter(t[t.Length - 1]) && char.IsUpper(t[t.Length - 1]))
+                return t.Substring(0, sp).TrimEnd();
+            return t;
         }
 
         public static string StripSuffix(string name)
