@@ -421,6 +421,23 @@ def test_maggot_region_links_and_unmaggot_is_clean():
     assert "water_by_default_maggot" not in rep.counts.get("-", {})
 
 
+def test_swamp_named_triggers_are_not_water_when_scripts_resolve():
+    # First real run (Shadow_01): bounce pods, breakable vines and a visual "Scene Appearance Region - Swamp"
+    # matched the old name regex and became maggot water. With resolved scripts only water components decide.
+    s = G("Shadow_01")
+    s.node("p", "Swamp Bounce Pod (2)", comps=[box(2, 2, trigger=True), mb("BouncePod")])
+    s.node("v", "swamp_break_vine_thick", comps=[box(1, 4, trigger=True), mb("Breakable")])
+    s.node("a", "Scene Appearance Region - Swamp", comps=[box(80, 60, trigger=True), mb("SceneAppearanceRegion")])
+    s.node("w", "Surface Water Region", comps=[box(10, 3, trigger=True), mb("SurfaceWaterRegion")])
+    lv, _, rep = s.build()
+    role = {c["path"]: c["role"] for c in lv["colliders"]}
+    assert role["Swamp Bounce Pod (2)"] == "other"
+    assert role["swamp_break_vine_thick"] == "other"
+    assert role["Scene Appearance Region - Swamp"] == "other"
+    assert role["Surface Water Region"] == "maggot"                    # real water, Bilewater default
+    assert rep.counts["-"]["water_name_hint_ignored"] == 3
+
+
 def test_battle_scene_waves_list_wins_over_names():
     s = G("Shadow_18")
     s.node("bs", "Battle Scene", comps=[mb("BattleScene", waves=[pptr(11), pptr(12), pptr(13)])])

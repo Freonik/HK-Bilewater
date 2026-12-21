@@ -411,8 +411,18 @@ class LevelBuilder:
             return "water", 1, "UnMaggotRegion"
         if n.has_script(*MAGGOT_SCRIPTS):
             return "maggot", 1, "MaggotRegion"
-        is_water = (n.has_script("SurfaceWaterRegion") or n.layer in self.o.water_layers
-                    or bool(WATER_RE.search(n.name)))
+        # With resolved scripts (real Silksong bundles carry typetrees) only the water components decide, plus the
+        # Water layer when the name also says "water". Name hints alone matched "Swamp Bounce Pod",
+        # "swamp_break_vine" and "Scene Appearance Region - Swamp" on the first real run (false maggot water).
+        resolved = not any(c.type == "MonoBehaviour" and not c.script for c in n.comps)
+        if n.has_script("SurfaceWaterRegion"):
+            is_water = True
+        elif resolved:
+            is_water = n.layer in self.o.water_layers and bool(re.search(r"water", n.name, re.I))
+            if not is_water and WATER_RE.search(n.name):
+                self.rep.count("water_name_hint_ignored")
+        else:
+            is_water = n.layer in self.o.water_layers or bool(WATER_RE.search(n.name))
         if MAGGOT_RE.search(n.name) and not is_water:
             return "maggot", 1, "name hint (maggot)"
         if is_water:

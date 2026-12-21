@@ -540,19 +540,24 @@ class Extractor:
         for s in OPTIONAL_SCENES:
             rel, how = self.index.find_scene_how(s)
             say("extra %s: %s", s, f"{rel} ({how})" if rel else "NOT FOUND")
-        picked = None
+        picks = []
         if self.a.scenes:
-            picked = self.a.scenes.split(",")[0].strip()
-        elif "Shadow_18" in shadow:
-            picked = "Shadow_18"
-        elif shadow:
-            picked = shadow[0]
-        if picked:
+            picks = [x.strip() for x in self.a.scenes.split(",") if x.strip()][:4]
+        else:
+            low = {x.lower(): x for x in shadow}            # the index reports lower-case bundle names
+            if "shadow_18" in low:
+                picks = ["Shadow_18"]
+            elif shadow:
+                picks = [shadow[0]]
+        picked = picks[0] if picks else None
+        for one in picks:
             try:
-                self._self_check_scene(picked, say)
+                self._self_check_scene(one, say)
             except Exception as e:
-                say("scene check %s FAILED: %s: %s", picked, type(e).__name__, str(e)[:300])
+                say("scene check %s FAILED: %s: %s", one, type(e).__name__, str(e)[:300])
                 LOG.debug(traceback.format_exc())
+        if picked:
+            pass
         else:
             say("no scene to check")
         self._write_self_check(lines)
@@ -616,10 +621,43 @@ class Extractor:
             say("    gate %s -> %s/%s", gt["name"], gt["targetScene"], gt["entryPoint"])
         say("  enemy types: %s", ", ".join(f"{k}={v}" for k, v in
                                            collections.Counter(e["type"] for e in lv["enemies"]).most_common()))
+        self._self_check_water(g, b, lv, say)
         cnt = REPORT.counts.get(REPORT.scene, {})
         say("  counters: %s", ", ".join(f"{k}={v}" for k, v in sorted(cnt.items())))
         del env
         gc.collect()
+
+    def _self_check_water(self, g, b, lv, say):
+        """Diagnostics for the water/maggot classification: every object that looks like water by component,
+        layer or name, with its scripts and what the builder decided."""
+        from bwx.builder import WATER_RE, MAGGOT_SCRIPTS, UNMAGGOT_SCRIPTS
+        decided = {}
+        for c in lv["colliders"]:
+            if c.get("path"):
+                decided.setdefault(c["path"], c["role"])
+        shown = 0
+        for n in g.nodes.values():
+            scripts = [c.script or "<unresolved>" for c in n.comps if c.type == "MonoBehaviour"]
+            cols = [c.type for c in n.comps if "Collider" in c.type]
+            hit = (any(s_ in ("SurfaceWaterRegion",) + MAGGOT_SCRIPTS + UNMAGGOT_SCRIPTS for s_ in scripts)
+                   or n.layer in (4,) or WATER_RE.search(n.name))
+            if not hit:
+                continue
+            path = g.path(n.id)
+            extra = ""
+            for c in n.comps:
+                if c.type == "MonoBehaviour" and c.script in MAGGOT_SCRIPTS + UNMAGGOT_SCRIPTS and isinstance(c.data, dict):
+                    sw = c.get("surfaceWater")
+                    tgt = b.res.node_of(sw, c) if isinstance(sw, dict) and sw.get("m_PathID") else None
+                    extra += " %s{surfaceWater=%s, overrideActive=%s, forceSwampColour=%s}" % (
+                        c.script, g.path(tgt) if tgt is not None else None, c.get("overrideActive"),
+                        c.get("forceSwampColour"))
+            say("  water? %s | layer %s | scripts %s | colliders %s | -> %s%s", path, n.layer,
+                ",".join(scripts[:8]) or "-", ",".join(cols) or "-", decided.get(path, "(no collider exported)"), extra)
+            shown += 1
+            if shown >= 60:
+                say("  water? ... (truncated)")
+                break
 
     def _write_self_check(self, lines):
         p = os.path.join(self.out, "self_check.txt")

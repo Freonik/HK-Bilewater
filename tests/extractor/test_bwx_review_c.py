@@ -230,7 +230,9 @@ def test_fmod_load_failure_keeps_sprites(fake_install, tmp_path):
     r = subprocess.run([sys.executable, "-c", FMOD_BLOCKED, EXTRACTOR, "--silksong", fake_install["install"],
                         "--out", sc, "--self-check", "--terrain-layer", "3"], capture_output=True, timeout=300)
     assert r.returncode == 0
-    assert "fmod: UNAVAILABLE" in open(os.path.join(sc, "self_check.txt"), encoding="utf-8").read()
+    rep = open(os.path.join(sc, "self_check.txt"), encoding="utf-8").read()
+    assert "fmod: UNAVAILABLE" in rep
+    assert "FAILED" not in rep and "  counters:" in rep      # the scene check (incl. water diagnostics) ran through
 
 
 # ------------------------------------------------------------------------------------------------ builder isolation
