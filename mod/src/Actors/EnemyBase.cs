@@ -116,6 +116,7 @@ namespace Bilewater.Actors
             e.Hp = e.MaxHp;
             dh.damageDealt = e.ContactDamage;
             e.SetFacing(spawn.FacingRight);
+            WaterFloors.IgnoreFor(box);   // enemies swim/hide below the Knight's wading floors
             ContactDamageGate gate = go.AddComponent<ContactDamageGate>();
             gate.Owner = e;
             gate.Damage = dh;

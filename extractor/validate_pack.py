@@ -228,6 +228,15 @@ def validate_level(pack, scene, level, res, scene_gates):
             continue
         if t["type"] not in P.TRAP_TYPES:
             W.append(f"{tw}: unknown trap type {t['type']!r} (skipped by the mod)")
+        for j, s in enumerate(t.get("solid") or []):
+            sw = f"{tw} solid[{j}]"
+            if P.check_fields(s, P.COLLIDER, sw, E, W):
+                if s["shape"] not in ("poly", "edge"):
+                    E.append(f"{sw}: shape must be 'poly' or 'edge'")
+                elif len(s["points"]) < (3 if s["shape"] == "poly" else 2):
+                    E.append(f"{sw}: too few points for a {s['shape']}")
+        if t["type"] == "breakable_wall" and not t.get("solid"):
+            W.append(f"{tw}: breakable wall without solid colliders (the mod uses the pack colliders under its path)")
         if not _within(t.get("x", 0.0), t.get("y", 0.0), w, h, max(w, h)):
             W.append(f"{tw}: trap far outside the room at ({t.get('x')}, {t.get('y')})")
     b = level.get("boss")

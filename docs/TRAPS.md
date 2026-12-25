@@ -33,6 +33,14 @@ Research source: `research/bilewater.md` §1.4 and §1.7 ([FSM] = hk-fsms pseudo
 | `spike_ball` | `stake_trap_swing(_repeater)` | `length`, `angle` (rest angle of the ball around the pivot), `radius`, `damage`, `antic` (1.3), `ramp` (2.75), `omega` (140), `sweep` (180), `guess` (1 = no ball collider found), `auto` (0 disables the proximity trigger) |
 | `crumble_plat` | `moss_crumble_plat` | `minX minY maxX maxY` (solid box), `shake` (0.6), `fall` (0.5), `respawn` (4) |
 | `fake_bench` | `Fake Bench Collapser` (Shadow_15) | `minX minY maxX maxY` (the floor), `benchX benchY` (`RestBench`) |
+| `breakable_wall` | `Breakable*` component or a wall-like name (`Breakable Wall`, `plank_wall_cluster_swamp`, ...) owning a solid collider | `hits`, `guess` (1 = default hit count), `secret`, `persist`, `minX minY maxX maxY` (bounding box of the solids), `rangeMinX rangeMinY rangeMaxX rangeMaxY` (one-way: where the hero must stand), `releaseCamera` (1 by default) |
+
+`breakable_wall` has three more trap fields, because `params` can only hold numbers (Newtonsoft would reject the
+whole level.json):
+- `solid`: a list of collider objects in the level-collider format (`shape` poly/edge, `points`, `trigger` false,
+  `role` terrain). The level's own copies of these colliders get role `other`, so RoomBuilder never builds them.
+- `sprite_paths`: the wall's own path, plus the art that `Breakable.wholeRenderer`/`wholeParts` point at outside it.
+- `mask_paths`: the `Remasker`/`Unmasker`/`Masks` objects inside the wall. This is informational only.
 
 When a trap is inside a battle wave, its `params` also gets `wave` (informational).
 
@@ -67,7 +75,32 @@ Platforms and the fake bench:
 - The builder exports those colliders as role `other` when an FSM drives them, and as `terrain` otherwise. The mod
   handles both cases.
 
-`builder.stats["traps"]` reports `found`, `skipped_hidden`, `failed` and `exported`.
+Breakable walls (`find_breakable_walls`):
+- The candidates are objects with a Silksong `Breakable`, `BreakableWithExternalDebris`, `BreakableHolder`,
+  `BreakablePole(Simple)` or `BreakableObject` component (HK `BreakableWall` too, for test scenes). Objects with a
+  wall-like name also count (`Breakable Wall`, `plank_wall*`, `secret wall`, `breakable floor`, ...), and so does a
+  `*break*` name with a `PlayMakerFSM`. Helpers (`Can Break Trigger`, `breakable range`, debris, chunks) are never
+  candidates.
+- Each solid collider belongs to its innermost candidate. A candidate becomes a wall only when it owns at least one
+  blocking collider: enabled, not a trigger, not used by a composite, active, not part of an enemy, and not on a
+  falling body (a non-kinematic `Rigidbody2D`). The collider must also be on a terrain layer, or on layer 0 with a
+  box or polygon shape (**UNCERTAIN**: Silksong's collision matrix is unknown). This means grass, rags, vines and
+  sacks are never walls, because they have trigger colliders only.
+- Hits are read from `Breakable.hitsToBreak` or `BreakableHolder.totalHits` (field names verified in the
+  Silksong.GameLibs reference DLL). A value of 0 or less means 1 hit (**UNCERTAIN**). Next comes a PlayMakerFSM int
+  variable named `Hits`, `Hits Left`, `Hit Count`, `HP` and so on. Otherwise the wall gets 3 hits (**TUNE**) and
+  `guess` = 1. The result is clamped to 1..20.
+- `secret` is set when the name matches `breakable wall`, `secret` or `plank wall`, or when a
+  `Remasker`/`Unmasker`/`Masks` object is inside. `persist` is set for secret walls, and for walls whose
+  `Breakable.persistent` is set and `ignorePersistence` is false.
+- The range comes from `Breakable.breakableRange`, or from a child named `Can Break Trigger`/`breakable range`.
+  It is the bounding box of that object's triggers, and is used only when it lies within 30 u of the wall.
+- A "wall" larger than 20 u is scenery that happens to match. It is skipped and its colliders stay as they were.
+- `--include-dynamic-terrain` exports no breakable walls: every wall stays static terrain.
+
+`builder.stats["traps"]` reports `found`, `skipped_hidden`, `failed` and `exported`. It also reports `walls_found`,
+`walls`, `walls_too_large` and `wall_colliders_taken` (terrain colliders switched to `other`). The report counter
+`breakable_walls` shows up in the `--self-check` counters.
 
 ## Runtime (`TrapSystem`)
 
@@ -81,6 +114,8 @@ What each trap does with them:
 - Spike ball: the art is moved under the rotating pivot. Static hazard copies are removed.
 - Platforms: the art and the solids are moved under the trap, so they can shake, fall and come back.
 - Wire: the art is hidden when the wire snaps.
+- Breakable wall: the solids come from the trap's `solid`. Without it, the claimed pack colliders are used. The art
+  (sprites under the wall path and under `sprite_paths`) is moved under the trap.
 
 When nothing matches, the trap uses placeholder boxes, plus a line for the ball.
 
@@ -123,6 +158,26 @@ When nothing matches, the trap uses placeholder boxes, plus a line for the ball.
   - "Mothleaf Lagnia appear after it falls" is not implemented. Enemies come from the pack.
   - `RoomBuilder` already keeps the fake bench from becoming a spring.
 
+- **Breakable wall** (`BreakableWall.cs`):
+  - Nail, spell, beam and Sharp Shadow hits reach a trigger box 0.3 u larger than the solids, through
+    `IHitResponder`, like the wire. Acid, splatter and Waterways water hits are ignored. Hits less than 0.12 s apart
+    count as one swing.
+  - Each hit shakes the art and tints it warm for 0.18 s, plus a small camera shake.
+  - After `hits` hits, the solids and the hit box are destroyed, there is an average shake, and the art sinks and
+    fades out over 0.35 s.
+  - One-way walls (`rangeMin*`): hits only count while the hero overlaps the range box. Other hits only jolt the
+    wall.
+  - Sounds: pack actor `Breakable Wall`, keys `hit` and `break`. None are extracted yet, so walls are silent apart
+    from HK's own nail-on-terrain sound.
+  - Persistence: secret or persistent walls go into `SaveData.brokenWalls` (`"<Silksong scene>|<path>"`, null-safe,
+    missing in old saves). On later visits they are built already broken. Other walls come back on every visit.
+  - Masks: `builder.masked` already keeps sprites under `Remasker`/`Masks` objects out of the pack, so the hidden
+    area is never covered. Claimed sprites whose path contains `mask` are hidden on break (best effort).
+  - Camera: the CameraLockAreas that RoomBuilder built from pack camera colliders under the wall path are switched
+    off on break (matched by centre and size). `CameraLockArea.OnDisable` releases the lock. **UNCERTAIN**: the
+    Silksong break FSM is not in the research. `releaseCamera` = 0 keeps the locks.
+  - Fallbacks: no readable solid gives a solid box from `minX..maxY`. No art gives a brown placeholder.
+
 Safety:
 - No trap takes hero control.
 - Every Update/FixedUpdate catches its own exceptions. A failing trap disables itself. Platforms restore their
@@ -136,7 +191,8 @@ Safety:
 - a tripwire at x 51.5 that fires a folder with a ceiling shooter (above the spikes) and a wall shooter (right gate);
 - a spike ball over the maggot pool (pivot (32, 26), length 15), which swings when the hero is on the pool
   platforms;
-- a crumbling stepping stone at (14.5–17.5, 12).
+- a crumbling stepping stone at (14.5–17.5, 12);
+- a secret breakable wall (3 hits) at the left end of the high platform (18.6–19.2, 15.5–19), with art under its path.
 
 ## Tests
 
@@ -146,6 +202,8 @@ Safety:
 - slots and direction;
 - spike-ball geometry, with and without a ball collider;
 - platform and bench boxes;
+- breakable walls: Breakable/BreakableHolder/FSM hit counts, secret/persist/range, solids and their takeover, and
+  negative cases (vines, rags, grass, sacks, a falling stalactite, inactive, enemy-owned and oversized matches);
 - filtering of inactive and enemy-owned objects;
 - a trap-schema validator (`check_traps`), run on the extracted levels and on all test-pack rooms.
 
@@ -155,5 +213,11 @@ Safety:
   `research/bilewater.md`.
 - Three choices may need tuning against the real FSMs: the stake launch direction convention, the room spike-ball
   trigger, and the crumble-platform timings.
+- Breakable walls: the solid-layer rule (terrain layers, plus layer 0 box/poly), the default of 3 hits, the meaning
+  of `hitsToBreak` = 0, releasing the camera on break, and treating every plank wall as secret are all inferred
+  from class and field names, not from the FSMs. A Silksong wall whose blocking collider sits on another layer
+  (for example a hero-only layer) is not detected and stays as before.
+- `PlatformTrap` built role-`other` solids offset by the trap position (`Hazards.CreateTerrain` keeps the local
+  position). This is fixed: they are now placed at the world origin.
 - `TrapClaim` assumes RoomBuilder names sprite objects after their png and bakes colliders 1:1 from the pack
   points. If that changes, traps fall back to placeholders and the original art stays static.

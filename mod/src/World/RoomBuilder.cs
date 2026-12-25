@@ -82,6 +82,12 @@ namespace Bilewater.World
                 catch (Exception e) { Log.Error("Gate " + gp.ObjectName + " in " + lvl.Name, e); }
             }
 
+            try { BuildWaterFloors(room, geometry.transform); }
+            catch (Exception e) { Log.Error("Water floors of " + lvl.Name, e); }
+
+            try { BuildKillPlane(room, geometry.transform); }
+            catch (Exception e) { Log.Error("Kill plane of " + lvl.Name, e); }
+
             try { FindSprings(room); }
             catch (Exception e) { Log.Error("Springs of " + lvl.Name, e); }
 
@@ -239,6 +245,49 @@ namespace Bilewater.World
                 catch (Exception e) { Log.Error(lvl.Name + ": collider " + cd.Path, e); }
             }
             return n;
+        }
+
+        /// <summary>How deep the Knight sinks into Bilewater water before standing on the wading floor (he cannot swim;
+        /// the first real test fell straight through the pools). TUNE.</summary>
+        public const float WadeDepth = 1.4f;
+
+        private static void BuildWaterFloors(Room room, Transform parent)
+        {
+            WaterFloors.Clear();
+            List<Region> pools = new List<Region>(room.Maggot);
+            pools.AddRange(room.Water);
+            int n = 0;
+            foreach (Region r in pools)
+            {
+                if (r == null || r.Box == null) continue;
+                float w = r.Box[2] - r.Box[0], depth = r.Box[3] - r.Box[1];
+                if (w < 0.5f || depth < 0.3f) continue;
+                // shallow pool: floor at its bottom; deep pool: floor WadeDepth under the surface
+                float top = depth <= WadeDepth + 0.2f ? r.Box[1] : r.Box[3] - WadeDepth;
+                GameObject go = Hazards.CreateSolidBox("BW Water Floor", new Vector2((r.Box[0] + r.Box[2]) * 0.5f, top - 0.25f),
+                                                       new Vector2(w, 0.5f), parent);
+                WaterFloors.Add(go.GetComponent<Collider2D>());
+                n++;
+            }
+            if (n > 0) Log.Info(room.Level.Name + ": " + n + " wading floors under water.");
+        }
+
+        /// <summary>Pit below the room: anything that still falls out of the world is a hazard respawn (hazardType 5),
+        /// never an endless fall. Bottom gates sit at y ~ 0, the pit starts 2 units lower.</summary>
+        private static void BuildKillPlane(Room room, Transform parent)
+        {
+            Rect b = room.Bounds;
+            GameObject go = new GameObject("BW Kill Plane");
+            go.layer = Hazards.EnemiesLayer; // the layer pack hazards use, which the HeroBox reacts to
+            go.transform.SetParent(parent, false);
+            go.transform.position = new Vector3(b.center.x, b.yMin - 5f, 0f);
+            BoxCollider2D bc = go.AddComponent<BoxCollider2D>();
+            bc.isTrigger = true;
+            bc.size = new Vector2(b.width + 40f, 6f);
+            DamageHero dh = go.AddComponent<DamageHero>();
+            dh.damageDealt = 1;
+            dh.hazardType = 5;
+            dh.shadowDashHazard = false;
         }
 
         private static void AddHazardBox(Room room, ColliderData cd)

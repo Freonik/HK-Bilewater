@@ -22,12 +22,30 @@ namespace Bilewater.Core
         public bool phantomRewardTaken;
         /// <summary>HK scene names ("BW_Shadow_01") of the Bilewater rooms entered in this save (map); missing in older saves.</summary>
         public HashSet<string> visitedRooms = new HashSet<string>();
+        /// <summary>"scene|path" (Silksong scene name, trap path) of breakable walls broken for good (secret or
+        /// persistent walls, World/Traps/BreakableWall.cs); missing in older saves.</summary>
+        public HashSet<string> brokenWalls = new HashSet<string>();
 
         /// <summary>Replaces null collections (old or hand-edited saves). Idempotent.</summary>
         public void Repair()
         {
             if (killedEnemies == null) killedEnemies = new HashSet<string>();
             if (visitedRooms == null) visitedRooms = new HashSet<string>();
+            if (brokenWalls == null) brokenWalls = new HashSet<string>();
+        }
+
+        public static string WallKey(string scene, string path) { return (scene ?? "") + "|" + (path ?? ""); }
+
+        public void MarkWallBroken(string scene, string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            if (brokenWalls == null) brokenWalls = new HashSet<string>();
+            brokenWalls.Add(WallKey(scene, path));
+        }
+
+        public bool IsWallBroken(string scene, string path)
+        {
+            return !string.IsNullOrEmpty(path) && brokenWalls != null && brokenWalls.Contains(WallKey(scene, path));
         }
 
         public void MarkVisited(string hkScene)

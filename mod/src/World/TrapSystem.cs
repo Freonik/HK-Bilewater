@@ -1,4 +1,4 @@
-// Bilewater traps (tripwires, stake shooters, swinging spike balls, crumbling platforms, the fake bench).
+// Bilewater traps (tripwires, stake shooters, swinging spike balls, crumbling platforms, the fake bench, breakable walls).
 // Owned by the traps agent; see docs/TRAPS.md. Register() is called from BilewaterMod.Initialize.
 // Every trap is spawned under RoomBuilder.Current.Root/"Traps" when the room is built; one failing or unknown trap is
 // logged and skipped, never stopping the others.
@@ -120,6 +120,7 @@ namespace Bilewater.World
                 case TrapTypes.SpikeBall: t = go.AddComponent<SwingingSpikeBall>(); break;
                 case TrapTypes.CrumblePlat: t = go.AddComponent<CrumblePlatform>(); break;
                 case TrapTypes.FakeBench: t = go.AddComponent<FakeBench>(); break;
+                case TrapTypes.BreakableWall: t = go.AddComponent<BreakableWall>(); break;
                 default:
                     Log.Warn("Unknown trap type '" + td.Type + "' (" + td.Path + ") skipped");
                     UnityEngine.Object.Destroy(go);

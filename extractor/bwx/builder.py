@@ -876,7 +876,7 @@ class LevelBuilder:
         # EXTENSION HOOK (owned by bwx/traps.py): optional "traps" list, already in shifted room coordinates.
         try:
             from . import traps as _traps
-            level["traps"] = _traps.extract_traps(self, ox, oy)
+            level["traps"] = _traps.extract_traps(self, ox, oy, level)
         except ImportError:
             pass
         except Exception as e:  # never lose a room because of an optional feature

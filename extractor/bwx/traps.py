@@ -10,6 +10,9 @@ Traps are recognised by GameObject names from research/bilewater.md §1.7 (hk-fs
   spike_ball     "stake_trap_swing(_repeater)"     (Shadow_05, Shadow_10, Groal arena)
   crumble_plat   "moss_crumble_plat"               (Shadow_02/09/10/12/13/16/19)
   fake_bench     "Fake Bench Collapser"            (Shadow_15)
+  breakable_wall Breakable* component (Silksong.GameLibs: Breakable.hitsToBreak, BreakableHolder.totalHits) or a
+                 wall-like name ("Breakable Wall", "plank_wall_cluster_swamp", ...) that owns at least one SOLID
+                 collider (see find_breakable_walls; grass/rags/vines with only trigger colliders are not walls)
 Only the outermost match of a type is exported (a "stake_trap_swing" inside a "stake_trap_swing_repeater" is
 the same trap). Pure Python, no UnityPy: works on the SceneGraph like builder.py.
 """
@@ -24,7 +27,8 @@ STAKE_SHOOTER = "stake_shooter"
 SPIKE_BALL = "spike_ball"
 CRUMBLE_PLAT = "crumble_plat"
 FAKE_BENCH = "fake_bench"
-TYPES = (TRIPWIRE, STAKE_SHOOTER, SPIKE_BALL, CRUMBLE_PLAT, FAKE_BENCH)
+BREAKABLE_WALL = "breakable_wall"
+TYPES = (TRIPWIRE, STAKE_SHOOTER, SPIKE_BALL, CRUMBLE_PLAT, FAKE_BENCH, BREAKABLE_WALL)
 
 # order matters: the first pattern that matches a name wins
 PATTERNS = (
@@ -282,8 +286,9 @@ def _stake_shooter(ctx, nid, params):
     params.update({"appear": STAKE_APPEAR, "spread": STAKE_SPREAD, "speed": STAKE_SPEED, "damage": 1.0})
 
 
-def extract_traps(builder, ox, oy):
-    """level["traps"] of the scene (see module doc). Never raises for one broken trap: it is logged and skipped."""
+def extract_traps(builder, ox, oy, level=None):
+    """level["traps"] of the scene (see module doc). Never raises for one broken trap: it is logged and skipped.
+    `level` (optional, already shifted): the colliders a breakable wall takes over are switched to role 'other'."""
     g = builder.g
     ctx = _Ctx(builder, ox, oy)
     found = find_traps(builder)
@@ -350,6 +355,54 @@ def extract_traps(builder, ox, oy):
         except Exception as e:
             stats["failed"] += 1
             LOG.info("    trap %s skipped: %r", g.path(nid), e)
+    # breakable walls (found by component/name + solid colliders, not by find_traps' name patterns)
+    walls = []
+    stats["walls_found"] = 0
+    try:
+        taken = [nid for _typ, nid in found]
+        # --include-dynamic-terrain keeps every wall as static terrain: no breakable walls then
+        cands = [] if getattr(builder.o, "include_dynamic_terrain", False) else find_breakable_walls(builder, taken)
+        for nid, cols in cands:
+            stats["walls_found"] += 1
+            try:
+                if builder.editor_only(nid) or not builder.visible(nid):
+                    stats["skipped_hidden"] += 1
+                    continue
+                x, y = ctx.pos(nid)
+                sx, sy = ctx.shifted(x, y)
+                t = {"type": BREAKABLE_WALL, "path": g.path(nid), "x": sx, "y": sy,
+                     "rot": _r(_axis_angle(g.world(nid))), "params": {}, "links": []}
+                _breakable_wall(ctx, nid, cols, t)
+                p = t["params"]
+                if max(p["maxX"] - p["minX"], p["maxY"] - p["minY"]) > MAX_WALL_SIZE:
+                    stats["walls_too_large"] = stats.get("walls_too_large", 0) + 1
+                    LOG.info("    breakable wall %s skipped: %.1f x %.1f u is too large for a wall", t["path"],
+                             p["maxX"] - p["minX"], p["maxY"] - p["minY"])
+                    continue
+                walls.append(t)
+            except Exception as e:
+                stats["failed"] += 1
+                LOG.info("    breakable wall %s skipped: %r", g.path(nid), e)
+    except Exception as e:      # never lose the other traps
+        stats["failed"] += 1
+        LOG.info("    breakable walls failed: %r", e)
+    paths = {t["path"] for t in out}
+    for t in walls:
+        if t["path"] in paths:          # Unity siblings with the same name: keep the first
+            LOG.info("    breakable wall %s: duplicate path, skipped", t["path"])
+            continue
+        paths.add(t["path"])
+        out.append(t)
+    stats["walls"] = sum(1 for t in out if t["type"] == BREAKABLE_WALL)
+    stats["wall_colliders_taken"] = _wall_takeover(level, [t for t in out if t["type"] == BREAKABLE_WALL])
+    if stats["walls"]:
+        try:
+            builder.rep.count("breakable_walls", stats["walls"])
+        except Exception:
+            pass
+        LOG.info("    breakable walls: %d (%d secret), %d terrain collider(s) taken over", stats["walls"],
+                 sum(1 for t in out if t["type"] == BREAKABLE_WALL and t["params"].get("secret")),
+                 stats["wall_colliders_taken"])
     # drop links to traps that were not exported (hidden) but keep folder links (folders are not traps)
     exported = {t["path"] for t in out}
     for t in out:
@@ -360,3 +413,263 @@ def extract_traps(builder, ox, oy):
     except Exception:
         pass
     return out
+
+
+# ------------------------------------------------------------------------------------------------ breakable walls
+# Silksong classes (Silksong.GameLibs 1.2.0 reference Assembly-CSharp, dumped 2026-12-25):
+#   Breakable{hitsToBreak:int, persistent:PersistentBoolItem, ignorePersistence:bool, wholeRenderer:Renderer,
+#             wholeParts:GameObject[], remnantParts:GameObject[], breakableRange:TrackTriggerObjects, ...}
+#   BreakableWithExternalDebris : Breakable;  BreakableHolder{totalHits:int, persistent:PersistentIntItem, ...}
+#   BreakablePole / BreakableObject (no hit count).  "BreakableWall" is HK only (hand-made test scenes).
+BREAKABLE_SCRIPTS = ("Breakable", "BreakableWithExternalDebris", "BreakableHolder", "BreakablePole",
+                     "BreakablePoleSimple", "BreakableObject", "BreakableWall")
+# names of wall-like breakables that may be driven by a PlayMakerFSM instead of a Breakable component
+WALL_NAME_RE = re.compile(r"breakable\s*_?wall|break\s*_?wall|plank\s*_?wall|secret\s*_?(wall|area|passage)|"
+                          r"breakable\s*_?(floor|ceiling|block|plank|door)|one\s*_?way\s*_?wall|break\s*_?floor", re.I)
+BREAK_FSM_RE = re.compile(r"break", re.I)
+# triggers/helpers inside a breakable that are never the breakable itself
+BREAK_HELPER_RE = re.compile(r"breaker\b|can\s*break|break\s*_?range|breakable\s*_?range|debris|remnant|"
+                             r"chunk|particle", re.I)
+SECRET_RE = re.compile(r"breakable\s*_?wall|secret|plank\s*_?wall", re.I)
+MASK_NAME_RE = re.compile(r"^(masks?|remasker.*|unmasker.*|msk_.*|.*\bmask\b.*)$", re.I)
+SOLID_TYPES = ("BoxCollider2D", "PolygonCollider2D", "EdgeCollider2D", "CompositeCollider2D")
+DEFAULT_WALL_HITS = 3        # TUNE: no hit count readable (FSM-driven wall); HK breakable walls take a few hits
+MAX_WALL_HITS = 20
+MAX_WALL_SIZE = 20.0         # u: a "wall" bigger than this is scenery that happens to match (kept as it was)
+HIT_FIELDS = (("Breakable", "hitsToBreak"), ("BreakableWithExternalDebris", "hitsToBreak"),
+              ("BreakableHolder", "totalHits"), ("BreakableWall", "hitsToBreak"))
+FSM_HIT_VAR_RE = re.compile(r"^(hits?(\s*(to\s*break|left|remaining|needed|max))?|hit\s*count|health|hp)$", re.I)
+
+
+def _is_breakable_root(n):
+    if n.has_script(*BREAKABLE_SCRIPTS):
+        return True
+    name = n.name or ""
+    if BREAK_HELPER_RE.search(name):
+        return False
+    if WALL_NAME_RE.search(name):
+        return True
+    return bool(BREAK_FSM_RE.search(name)) and n.has_script("PlayMakerFSM")
+
+
+def _dynamic_body(g, nid):
+    """A non-kinematic Rigidbody2D on the node or an ancestor (falling debris, stalactites in flight)."""
+    for a in g.chain(nid):
+        rb = g.nodes[a].find("Rigidbody2D")
+        if rb is not None and isinstance(rb.data, dict) and _num(rb.data.get("m_BodyType", 1), 1) == 0 \
+                and not bool(_num(rb.data.get("m_IsKinematic", 0))):
+            return True
+    return False
+
+
+def _blocking(b, nid, c):
+    """True for a collider that stops the hero: enabled, non-trigger, on a terrain layer, or on Default (layer 0)
+    with a box/polygon shape (UNCERTAIN: Silksong's collision matrix is not in the research; layer 0 collides with
+    everything by default)."""
+    d = c.data
+    if c.type not in SOLID_TYPES or not isinstance(d, dict) or not c.enabled:
+        return False
+    if bool(_num(d.get("m_IsTrigger", 0))):
+        return False
+    if c.type != "CompositeCollider2D" and b.used_by_composite(d):
+        return False
+    layer = b.g.nodes[nid].layer
+    if layer in b.o.terrain_layers:
+        return True
+    return layer == 0 and c.type in ("BoxCollider2D", "PolygonCollider2D")
+
+
+def _wall_hits(ctx, nodes):
+    """(hits, source) from Breakable.hitsToBreak / BreakableHolder.totalHits / an FSM int variable named like a hit
+    count, on the wall root first, then its descendants."""
+    g = ctx.g
+    for a in nodes:
+        n = g.nodes[a]
+        for script, field in HIT_FIELDS:
+            c = n.find("MonoBehaviour", script)
+            if c is None or not isinstance(c.data, dict) or field not in c.data:
+                continue
+            v = int(_num(c.data.get(field), 0))
+            # UNCERTAIN: hitsToBreak <= 0 is read as "one hit" (Breakable bodies are stripped in GameLibs)
+            return max(1, min(MAX_WALL_HITS, v if v > 0 else 1)), f"{script}.{field}"
+    for a in nodes:
+        for c in g.nodes[a].comps:
+            if c.type != "MonoBehaviour" or c.script != "PlayMakerFSM" or not isinstance(c.data, dict):
+                continue
+            fsm = c.data.get("fsm") if isinstance(c.data.get("fsm"), dict) else c.data
+            var = fsm.get("variables") if isinstance(fsm, dict) else None
+            ints = var.get("intVariables") if isinstance(var, dict) else None
+            for iv in ints if isinstance(ints, list) else []:
+                if isinstance(iv, dict) and FSM_HIT_VAR_RE.match(str(iv.get("name", "")).strip()):
+                    v = int(_num(iv.get("value"), 0))
+                    if v > 0:
+                        return max(1, min(MAX_WALL_HITS, v)), f"FSM int {iv.get('name')}"
+    return DEFAULT_WALL_HITS, "default"
+
+
+def _breakable_comp(g, nid):
+    n = g.nodes[nid]
+    return next((c for c in n.comps if c.type == "MonoBehaviour" and c.script in BREAKABLE_SCRIPTS
+                 and isinstance(c.data, dict)), None)
+
+
+def _resolve(ctx, p, comp):
+    if not isinstance(p, dict) or _num(p.get("m_PathID")) == 0:
+        return None
+    try:
+        t = ctx.b.res.node_of(p, comp)
+    except Exception:
+        return None
+    return t if t is not None and t in ctx.g.nodes else None
+
+
+def find_breakable_walls(b, taken=()):
+    """[(root node id, [(collider node id, comp), ...])] of the breakable walls of the scene.
+
+    A breakable is any object with a Breakable* component, or a wall-like name ("Breakable Wall",
+    "plank_wall_cluster_swamp", "secret wall", ...), or a "*break*" name with a PlayMakerFSM. Each solid collider
+    belongs to its innermost breakable ancestor. Only breakables that own at least one blocking collider (see
+    _blocking) are walls: decoration (grass, rags, vines, sacks: trigger colliders only) is not. Objects of other
+    traps (`taken` node ids and their subtrees), enemies and inactive objects are skipped."""
+    g = b.g
+    enemy_parts = getattr(b, "enemy_parts", set())
+    taken = set(taken)
+    roots = set()
+    for nid, n in g.nodes.items():
+        if nid in enemy_parts or any(a in taken for a in g.chain(nid)):
+            continue
+        if _is_breakable_root(n):
+            roots.add(nid)
+    owned = {}
+    for nid, n in g.nodes.items():
+        if nid in enemy_parts:
+            continue
+        cols = [c for c in n.comps if c.type in SOLID_TYPES]
+        if not cols:
+            continue
+        owner = next((a for a in g.chain(nid) if a in roots), None)
+        if owner is None:
+            continue
+        try:
+            if not b.visible(nid) or _dynamic_body(g, nid):
+                continue
+        except Exception:
+            continue
+        for c in cols:
+            try:
+                if _blocking(b, nid, c):
+                    owned.setdefault(owner, []).append((nid, c))
+            except Exception as e:
+                LOG.debug("    breakable collider %s: %r", g.path(nid), e)
+    out = [(r, owned[r]) for r in owned]
+    out.sort(key=lambda t: g.path(t[0]))
+    return out
+
+
+def _breakable_wall(ctx, nid, cols, t):
+    """Fills trap dict t (type breakable_wall) for root nid owning the blocking colliders cols."""
+    g, b = ctx.g, ctx.b
+    p = t["params"]
+    sub = [nid] + g.descendants(nid)
+    hits, src = _wall_hits(ctx, sub)
+    p["hits"] = float(hits)
+    if src == "default":
+        p["guess"] = 1.0
+    solid, pts_all = [], []
+    for a, c in cols:
+        try:
+            shapes = b.collider_shapes(a, c)
+        except Exception as e:
+            LOG.debug("    breakable collider %s unreadable: %r", g.path(a), e)
+            continue
+        for pts, closed in shapes:
+            if len(pts) < 2:
+                continue
+            pts_all.extend(pts)
+            shifted = [list(ctx.shifted(x, y)) for x, y in pts]
+            solid.append({"shape": "poly" if closed else "edge", "points": shifted, "trigger": False,
+                          "role": "terrain", "damage": 1, "path": g.path(a)})
+    if not solid:
+        raise ValueError("no readable solid collider")
+    t["solid"] = solid
+    bb = geom.bbox(pts_all)
+    p["minX"], p["minY"] = ctx.shifted(bb[0], bb[1])
+    p["maxX"], p["maxY"] = ctx.shifted(bb[2], bb[3])
+    # secret: hides an area (name, or a Remasker/Unmasker/"Masks" object inside)
+    names = [g.nodes[a].name or "" for a in sub]
+    secret = bool(SECRET_RE.search(g.nodes[nid].name or "")) or any(
+        g.nodes[a].has_script("Remasker", "Unmasker") or MASK_NAME_RE.match(g.nodes[a].name or "") for a in sub)
+    p["secret"] = 1.0 if secret else 0.0
+    comp = _breakable_comp(g, nid)
+    persist = secret
+    sprite_paths = [t["path"]]
+    if comp is not None:
+        d = comp.data
+        if isinstance(d.get("persistent"), dict) and _num(d["persistent"].get("m_PathID")) != 0 and not bool(_num(d.get("ignorePersistence", 0))):
+            persist = True
+        # art outside the wall's own subtree (Breakable.wholeRenderer / wholeParts)
+        refs = [d.get("wholeRenderer")] + list(d.get("wholeParts") or [])
+        for r in refs:
+            tn = _resolve(ctx, r, comp)
+            if tn is None:
+                continue
+            tp = g.path(tn)
+            if not any(_under(tp, s) for s in sprite_paths):
+                sprite_paths.append(tp)
+        # one-way walls: Breakable.breakableRange (TrackTriggerObjects) = where the hero must stand to break it
+        rn = _resolve(ctx, d.get("breakableRange"), comp)
+        if rn is not None:
+            _range_params(ctx, rn, p, bb)
+    if "rangeMinX" not in p:
+        helper = next((a for a in sub if re.search(r"can\s*break\s*trigger|break\s*_?range|breakable\s*_?range",
+                                                    g.nodes[a].name or "", re.I)), None)
+        if helper is not None:
+            _range_params(ctx, helper, p, bb)
+    p["persist"] = 1.0 if persist else 0.0
+    t["sprite_paths"] = sprite_paths
+    masks = [g.path(a) for a in sub if a != nid and (g.nodes[a].has_script("Remasker", "Unmasker")
+                                                    or MASK_NAME_RE.match(g.nodes[a].name or ""))]
+    if masks:
+        t["mask_paths"] = masks[:16]
+    LOG.debug("    breakable wall %s: %d solid shape(s), hits %d (%s), secret %s, names %s", t["path"], len(solid),
+              hits, src, secret, ",".join(names[:4]))
+
+
+def _under(path, root):
+    return path == root or path.startswith(root + "/")
+
+
+def _range_params(ctx, nid, p, wall_bb):
+    """rangeMinX.. = bounding box of the trigger colliders of a breakable-range object, when it is plausible (near
+    the wall, not degenerate). Not plausible -> no range (the wall breaks from anywhere)."""
+    shapes = [s for s in ctx.shapes(nid) if bool(_num(s[2].get("m_IsTrigger", 0)))]
+    bb = geom.bbox([q for s in shapes for q in s[0]])
+    if not bb or (bb[2] - bb[0]) * (bb[3] - bb[1]) < 0.5:
+        return
+    cx, cy = (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2
+    wx, wy = (wall_bb[0] + wall_bb[2]) / 2, (wall_bb[1] + wall_bb[3]) / 2
+    if math.hypot(cx - wx, cy - wy) > 30.0:
+        return
+    p["rangeMinX"], p["rangeMinY"] = ctx.shifted(bb[0], bb[1])
+    p["rangeMaxX"], p["rangeMaxY"] = ctx.shifted(bb[2], bb[3])
+
+
+def _wall_takeover(level, walls):
+    """The level's own colliders of each wall become role 'other' (the trap builds and removes them), so RoomBuilder
+    does not also build a permanent copy. Matched by path + first point. Returns how many were taken over."""
+    if not level:
+        return 0
+    keys = set()
+    for t in walls:
+        for s in t.get("solid") or []:
+            if s.get("points"):
+                keys.add((s.get("path"), round(s["points"][0][0], 3), round(s["points"][0][1], 3)))
+    n = 0
+    for c in level.get("colliders") or []:
+        if c.get("trigger") or c.get("role") not in ("terrain", "other") or not c.get("points"):
+            continue
+        if (c.get("path"), round(c["points"][0][0], 3), round(c["points"][0][1], 3)) in keys:
+            if c["role"] == "terrain":
+                n += 1
+            c["role"] = "other"
+    return n

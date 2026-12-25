@@ -13,6 +13,7 @@ namespace Bilewater.Pack
         public const string SpikeBall = "spike_ball";       // stake_trap_swing(_repeater)
         public const string CrumblePlat = "crumble_plat";   // moss_crumble_plat
         public const string FakeBench = "fake_bench";       // Fake Bench Collapser (Shadow_15)
+        public const string BreakableWall = "breakable_wall"; // Breakable* / "Breakable Wall" with solid colliders
     }
 
     public partial class LevelData
@@ -33,6 +34,13 @@ namespace Bilewater.Pack
         /// <summary>Tripwires: paths of the traps they fire. A link matches a trap whose path equals it or starts
         /// with it + "/" (a "Swamp Stake Shooter Folder" fires every shooter inside it).</summary>
         [JsonProperty("links")] public List<string> Links = new List<string>();
+        /// <summary>breakable_wall: its blocking colliders (room coordinates, same format as level colliders). The
+        /// level's own copies of them have role "other", so only the trap builds them.</summary>
+        [JsonProperty("solid")] public List<ColliderData> Solid = new List<ColliderData>();
+        /// <summary>breakable_wall: hierarchy paths whose sprites are the wall's art (its own path first).</summary>
+        [JsonProperty("sprite_paths")] public List<string> SpritePaths = new List<string>();
+        /// <summary>breakable_wall: paths of Remasker/"Masks" objects inside the wall (informational, best effort).</summary>
+        [JsonProperty("mask_paths")] public List<string> MaskPaths = new List<string>();
 
         public float P(string key, float fallback)
         {

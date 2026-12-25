@@ -123,6 +123,8 @@ namespace Bilewater.World.Traps
     public class TrapClaim
     {
         public readonly List<Transform> Sprites = new List<Transform>();
+        /// <summary>The pack entry of each claimed sprite (same index as Sprites).</summary>
+        public readonly List<SpriteData> SpriteEntries = new List<SpriteData>();
         public readonly List<GameObject> BuiltColliders = new List<GameObject>();
         /// <summary>Solid colliders of the trap that RoomBuilder did not build (role "other": FSM-driven terrain).</summary>
         public readonly List<ColliderData> UnbuiltSolids = new List<ColliderData>();
@@ -161,7 +163,7 @@ namespace Bilewater.World.Traps
                         float d = Vector2.Distance(t.position, new Vector2(s.X, s.Y));
                         if (d <= bd) { bd = d; best = t; }
                     }
-                    if (best != null) c.Sprites.Add(best);
+                    if (best != null) { c.Sprites.Add(best); c.SpriteEntries.Add(s); }
                 }
             }
 

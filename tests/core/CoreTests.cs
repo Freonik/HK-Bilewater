@@ -598,6 +598,20 @@ public static class CoreTests
         SaveData back = JsonConvert.DeserializeObject<SaveData>(JsonConvert.SerializeObject(nul));
         Check(back.IsVisited("BW_Shadow_01") && back.visitedRooms.Count == 1, "visitedRooms round trip");
         Check(!JsonConvert.SerializeObject(nul).Contains("Repair"), "helpers are not serialised");
+
+        // breakable walls (World/Traps/BreakableWall.cs): old saves have no brokenWalls, null is repaired
+        Check(old.brokenWalls != null && old.brokenWalls.Count == 0, "old save without brokenWalls -> empty set");
+        SaveData nw = JsonConvert.DeserializeObject<SaveData>("{\"brokenWalls\": null}");
+        Check(!nw.IsWallBroken("Shadow_02", "Breakable Wall"), "IsWallBroken on a null set");
+        nw.MarkWallBroken("Shadow_02", "Breakable Wall");
+        nw.MarkWallBroken("Shadow_02", null);
+        Check(nw.IsWallBroken("Shadow_02", "Breakable Wall") && !nw.IsWallBroken("Shadow_03", "Breakable Wall"),
+              "MarkWallBroken keyed scene|path");
+        SaveData nwb = JsonConvert.DeserializeObject<SaveData>(JsonConvert.SerializeObject(nw));
+        Check(nwb.brokenWalls.Count == 1 && nwb.brokenWalls.Contains("Shadow_02|Breakable Wall"), "brokenWalls round trip");
+        SaveData nr = JsonConvert.DeserializeObject<SaveData>("{\"brokenWalls\": null}");
+        nr.Repair();
+        Check(nr.brokenWalls != null, "Repair brokenWalls");
     }
 
     // ---------------------------------------------------------------------------------------------- docs/FUZZ.md

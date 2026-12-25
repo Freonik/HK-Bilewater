@@ -45,10 +45,22 @@ class Room:
         self.enemies = []
         self.boss = None
         self.traps = []        # level["traps"] (docs/TRAPS.md), room coordinates
+        self.art = []          # (x0, y0, x1, y1, color, name, path): extra sprites with a hierarchy path (trap art)
 
     def trap(self, typ, path, x, y, rot=0.0, links=(), **params):
         self.traps.append({"type": typ, "path": path, "x": x, "y": y, "rot": rot,
                            "params": {k: float(v) for k, v in params.items()}, "links": list(links)})
+
+    def breakable_wall(self, path, x0, y0, x1, y1, hits=3, secret=True, color=(120, 92, 60, 255)):
+        """A breakable wall (bwx/traps.py format): its solid lives in the trap, its art under its path."""
+        pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+        self.trap("breakable_wall", path, (x0 + x1) / 2, (y0 + y1) / 2, hits=hits, secret=1 if secret else 0,
+                  persist=1 if secret else 0, minX=x0, minY=y0, maxX=x1, maxY=y1)
+        t = self.traps[-1]
+        t["solid"] = [{"shape": "poly", "points": pts, "trigger": False, "role": "terrain", "damage": 1,
+                       "path": path + "/Hero Solid"}]
+        t["sprite_paths"] = [path]
+        self.art.append((x0, y0, x1, y1, color, "breakable_wall", path + "/wall_art"))
 
     def solid(self, x0, y0, x1, y1, color=COL_GROUND):
         self.boxes.append((x0, y0, x1, y1, "terrain", color, 1))
@@ -86,6 +98,10 @@ class Room:
                 sprites.append(self._rect_sprite(writer, x0, y0, x1, y1, color, role,
                                                  z=-0.5 if role in ("maggot", "water") else 0.0,
                                                  order=5 if role in ("maggot", "water") else 0))
+        for x0, y0, x1, y1, color, name, path in self.art:
+            sp = self._rect_sprite(writer, x0, y0, x1, y1, color, name, order=1)
+            sp["path"] = path
+            sprites.append(sp)
         return {"name": self.name, "width": self.w, "height": self.h, "music": "area", "sprites": sprites,
                 "colliders": cols, "gates": self.gates, "enemies": self.enemies, "boss": self.boss,
                 "traps": self.traps}
@@ -155,6 +171,8 @@ def shadow_02():
     r.trap("spike_ball", "stake_trap_swing_repeater", 32.0, 26.0, length=15, angle=0, radius=1.4, damage=2,
            antic=1.3, ramp=2.75, omega=140, sweep=180)
     r.trap("crumble_plat", "moss_crumble_plat", 16.0, 11.75, minX=14.5, minY=11.5, maxX=17.5, maxY=12.0)
+    # a secret breakable wall at the left end of the high platform (an alcove behind it, nothing on the main path)
+    r.breakable_wall("Breakable Wall", 18.6, 15.5, 19.2, 19.0, hits=3, secret=True)
     return r
 
 

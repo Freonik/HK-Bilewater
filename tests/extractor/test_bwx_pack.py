@@ -14,7 +14,8 @@ from conftest import PACKMODEL
 
 CS_TYPES = {"int": {"int"}, "float": {"float"}, "bool": {"bool"}, "string": {"str", "str?"}, "float[]": {"float4?", "floats?"},
             "List<float[]>": {"points"}, "List<string>": {"strlist"}, "Dictionary<string, string>": {"strdict"},
-            "EnemySpawn": {"obj?"}, "Dictionary<string, ClipData>": {"dict"}}
+            "EnemySpawn": {"obj?"}, "Dictionary<string, ClipData>": {"dict"},
+            "Dictionary<string, float>": {"floatdict"}}
 
 
 def parse_packmodel():
@@ -38,7 +39,8 @@ def parse_packmodel():
 def test_contract_matches_packmodel_cs():
     classes, roles, fmt = parse_packmodel()
     pairs = {"PackManifest": P.MANIFEST, "LevelData": P.LEVEL, "SpriteData": P.SPRITE, "ColliderData": P.COLLIDER,
-             "GateData": P.GATE, "EnemySpawn": P.ENEMY, "ActorData": P.ACTOR, "ClipData": P.CLIP, "FrameData": P.FRAME}
+             "GateData": P.GATE, "EnemySpawn": P.ENEMY, "ActorData": P.ACTOR, "ClipData": P.CLIP, "FrameData": P.FRAME,
+             "TrapData": P.TRAP}
     for cls, spec in pairs.items():
         cs = classes[cls]
         assert set(cs) == set(spec), f"{cls}: C# {sorted(cs)} vs Python {sorted(spec)}"

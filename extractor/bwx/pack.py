@@ -34,8 +34,10 @@ GATE = {"name": ("str", True), "x": ("float", True), "y": ("float", True), "w": 
 ENEMY = {"type": ("str", True), "path": ("str?", False), "x": ("float", True), "y": ("float", True),
          "facingRight": ("bool", True), "wave": ("int", True)}
 TRAP = {"type": ("str", True), "path": ("str?", False), "x": ("float", False), "y": ("float", False),
-        "rot": ("float", False), "params": ("floatdict", False), "links": ("strlist", False)}
-TRAP_TYPES = ("tripwire", "stake_shooter", "spike_ball", "crumble_plat", "fake_bench")
+        "rot": ("float", False), "params": ("floatdict", False), "links": ("strlist", False),
+        # breakable_wall only: solid colliders (COLLIDER objects) and art/mask paths it takes over
+        "solid": ("list", False), "sprite_paths": ("strlist", False), "mask_paths": ("strlist", False)}
+TRAP_TYPES = ("tripwire", "stake_shooter", "spike_ball", "crumble_plat", "fake_bench", "breakable_wall")
 ACTOR = {"name": ("str", True), "clips": ("dict", True), "sounds": ("strdict", False)}
 CLIP = {"fps": ("float", True), "loop": ("bool", True), "frames": ("list", True)}
 FRAME = {"png": ("str", True), "ppu": ("float", True), "pivotX": ("float", True), "pivotY": ("float", True)}

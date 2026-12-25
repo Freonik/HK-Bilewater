@@ -39,6 +39,9 @@ namespace Bilewater.World.Traps
             foreach (ColliderData cd in claim.UnbuiltSolids)
             {
                 GameObject g = Hazards.CreateTerrain(cd, transform);
+                // CreateTerrain parents with worldPositionStays=false; the points are room coordinates
+                g.transform.position = Vector3.zero;
+                g.transform.rotation = Quaternion.identity;
                 foreach (Collider2D c in g.GetComponents<Collider2D>()) solids.Add(c);
             }
             if (solids.Count == 0)
